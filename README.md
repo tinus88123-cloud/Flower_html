@@ -31,7 +31,7 @@ Karena seluruh kode berada dalam satu file statis tanpa proses *build*, kamu bis
 1. Unduh atau *clone* repositori ini:
 
    ```
-   git clone https://github.com/username-kamu/bunga-3d-webgl.git
+   git clone https://github.com/tinus88123-cloud/bunga-3d-webgl.git
    cd bunga-3d-webgl
    
    ```
