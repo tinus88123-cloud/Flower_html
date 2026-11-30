@@ -1,0 +1,2076 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-sQcale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Buket Bunga 3D — Point-Lines</title>
+  <!-- Tailwind CSS untuk antarmuka HUD glassmorphic responsif -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #030307;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #f8fafc;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    canvas#gl {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: grab;
+    }
+
+    canvas#gl:active {
+      cursor: grabbing;
+    }
+
+    /* Slider garis waktu siklus mekar & gugur */
+    input[type="range"].cycle-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(244, 63, 94, 0.35) 30%,
+        rgba(251, 191, 36, 0.42) 52%,
+        rgba(139, 92, 246, 0.35) 80%,
+        rgba(255, 255, 255, 0.14) 100%
+      );
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"].cycle-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.9);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"].cycle-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.22);
+    }
+
+    input[type="range"].cycle-slider::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border: none;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.9);
+      cursor: pointer;
+    }
+
+    .glass-hud {
+      background: rgba(8, 9, 16, 0.68);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 16px 42px rgba(0, 0, 0, 0.78);
+    }
+
+    .swatch-active {
+      box-shadow: 0 0 0 2px #030307, 0 0 0 3.5px #ffffff, 0 0 14px rgba(255, 255, 255, 0.55);
+      transform: scale(1.12);
+    }
+  </style>
+</head>
+<body>
+  <!-- Kanvas WebGL layar penuh -->
+  <canvas id="gl"></canvas>
+
+  <!-- Pesan fallback jika WebGL tidak tersedia -->
+  <div id="webgl-error" class="hidden fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/95 text-center">
+    <div class="glass-hud max-w-md rounded-2xl p-6 space-y-3">
+      <h2 class="text-lg font-semibold text-rose-400">WebGL Tidak Tersedia</h2>
+      <p class="text-sm text-slate-300">Peramban atau perangkat Anda belum mendukung WebGL. Silakan gunakan peramban modern untuk menampilkan visualisasi buket bunga 3D ini.</p>
+    </div>
+  </div>
+
+  <!-- Lencana Status Atas Kiri: Judul, Fase Siklus, & Jumlah Bunga/Titik -->
+  <div id="status-badge" class="fixed top-3.5 left-3.5 sm:top-4 sm:left-4 z-20 pointer-events-none transition-all duration-300">
+    <div class="glass-hud rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-1.5">
+      <div class="flex items-center gap-2.5">
+        <span class="relative flex h-2.5 w-2.5">
+          <span id="status-ping" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span id="status-dot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400"></span>
+        </span>
+        <div>
+          <h1 class="text-xs sm:text-sm font-semibold tracking-wide text-white leading-tight">Buket Bunga 3D</h1>
+          <p class="text-[10px] text-slate-400 tracking-wider uppercase">Point-Lines Generative Art</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <span id="phase-pill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-white/10 text-white border border-white/10">
+          <span id="phase-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span id="phase-text">Kuncup</span>
+        </span>
+        <span id="stats-text" class="text-[10px] sm:text-[11px] font-mono text-slate-300 px-1.5">8 Bunga • 0k Titik</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tombol Toggle HUD (Pojok Kanan Atas) -->
+  <button id="toggle-hud-btn" title="Tampilkan / Sembunyikan HUD (H)"
+    class="fixed top-3.5 right-3.5 sm:top-4 sm:right-4 z-30 glass-hud rounded-xl p-2.5 text-slate-300 hover:text-white hover:bg-white/10 active:scale-95 transition-all">
+    <svg id="icon-eye-open" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-7.5 9.75-7.5S21.75 12 21.75 12s-3.75 7.5-9.75 7.5S2.25 12 2.25 12z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </svg>
+    <svg id="icon-eye-closed" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.58 10.58a3 3 0 104.24 4.24M9.88 5.09A9.77 9.77 0 0112 4.5c6 0 9.75 7.5 9.75 7.5a17.3 17.3 0 01-2.55 3.63M6.53 6.53A17.2 17.2 0 002.25 12s3.75 7.5 9.75 7.5a9.7 9.7 0 004.12-.9"/>
+    </svg>
+  </button>
+
+  <!-- Panel Komposisi Buket (Tambah / Kurangi Jenis Bunga Secara Dinamis) -->
+  <aside id="bouquet-panel" class="fixed top-16 right-3.5 sm:top-16 sm:right-4 z-20 w-60 sm:w-68 transition-all duration-300">
+    <div class="glass-hud rounded-2xl p-3 sm:p-3.5 space-y-2.5">
+      <!-- Header Panel -->
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs font-semibold text-white tracking-wide">Komposisi Buket</span>
+          <span id="total-flowers-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/10 text-slate-300">8</span>
+        </div>
+        <button id="collapse-panel-btn" title="Lipat / Buka Panel"
+          class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors">
+          <svg id="chevron-icon" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Daftar Kontrol 4 Spesies Bunga -->
+      <div id="bouquet-body" class="space-y-2">
+        <!-- Rose (Mawar) -->
+        <div class="flex items-center justify-between bg-white/[0.04] hover:bg-white/[0.07] rounded-xl px-2.5 py-1.5 border border-white/[0.06] transition-colors">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm" style="background: radial-gradient(circle at 35% 35%, #fb7185, #be123c);"></span>
+            <div class="truncate">
+              <div class="text-xs font-medium text-slate-100 leading-tight">Rose</div>
+              <div class="text-[9px] text-slate-400 leading-tight">Mawar Spiral</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button data-species="rose" data-delta="-1" aria-label="Kurangi Rose"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">−</button>
+            <span id="count-rose" class="w-4 text-center font-mono text-xs font-semibold text-white">2</span>
+            <button data-species="rose" data-delta="1" aria-label="Tambah Rose"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">+</button>
+          </div>
+        </div>
+
+        <!-- Lily (Lili) -->
+        <div class="flex items-center justify-between bg-white/[0.04] hover:bg-white/[0.07] rounded-xl px-2.5 py-1.5 border border-white/[0.06] transition-colors">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm" style="background: radial-gradient(circle at 35% 35%, #f472b6, #9d174d);"></span>
+            <div class="truncate">
+              <div class="text-xs font-medium text-slate-100 leading-tight">Lily</div>
+              <div class="text-[9px] text-slate-400 leading-tight">Lili Oriental</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button data-species="lily" data-delta="-1" aria-label="Kurangi Lily"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">−</button>
+            <span id="count-lily" class="w-4 text-center font-mono text-xs font-semibold text-white">2</span>
+            <button data-species="lily" data-delta="1" aria-label="Tambah Lily"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">+</button>
+          </div>
+        </div>
+
+        <!-- Edelweiss (Edelweis) -->
+        <div class="flex items-center justify-between bg-white/[0.04] hover:bg-white/[0.07] rounded-xl px-2.5 py-1.5 border border-white/[0.06] transition-colors">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm" style="background: radial-gradient(circle at 45% 45%, #facc15 28%, #f8fafc 70%);"></span>
+            <div class="truncate">
+              <div class="text-xs font-medium text-slate-100 leading-tight">Edelweiss</div>
+              <div class="text-[9px] text-slate-400 leading-tight">Bintang Alpen</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button data-species="edelweiss" data-delta="-1" aria-label="Kurangi Edelweiss"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">−</button>
+            <span id="count-edelweiss" class="w-4 text-center font-mono text-xs font-semibold text-white">2</span>
+            <button data-species="edelweiss" data-delta="1" aria-label="Tambah Edelweiss"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">+</button>
+          </div>
+        </div>
+
+        <!-- Bluebell (Bluebell) -->
+        <div class="flex items-center justify-between bg-white/[0.04] hover:bg-white/[0.07] rounded-xl px-2.5 py-1.5 border border-white/[0.06] transition-colors">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-sm" style="background: radial-gradient(circle at 35% 35%, #818cf8, #3730a3);"></span>
+            <div class="truncate">
+              <div class="text-xs font-medium text-slate-100 leading-tight">Bluebell</div>
+              <div class="text-[9px] text-slate-400 leading-tight">Lonceng Biru</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button data-species="bluebell" data-delta="-1" aria-label="Kurangi Bluebell"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">−</button>
+            <span id="count-bluebell" class="w-4 text-center font-mono text-xs font-semibold text-white">2</span>
+            <button data-species="bluebell" data-delta="1" aria-label="Tambah Bluebell"
+              class="species-btn w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:pointer-events-none active:scale-90 flex items-center justify-center text-sm font-semibold text-white transition-all">+</button>
+          </div>
+        </div>
+
+        <!-- Tombol Aksi: Acak Susunan & Reset -->
+        <div class="grid grid-cols-2 gap-1.5 pt-1">
+          <button id="shuffle-btn"
+            class="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-white/10 hover:bg-white/18 active:scale-95 border border-white/10 text-[11px] font-medium text-slate-100 transition-all">
+            <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+            </svg>
+            <span>Acak Susunan</span>
+          </button>
+          <button id="reset-bouquet-btn"
+            class="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl bg-white/[0.06] hover:bg-white/15 active:scale-95 border border-white/10 text-[11px] font-medium text-slate-300 hover:text-white transition-all">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 3v5h5"/>
+            </svg>
+            <span>Reset</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Panel Kontrol Bawah: Timeline Siklus & 4 Preset Nuansa Warna -->
+  <div id="control-hud" class="fixed bottom-3.5 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 w-[94vw] max-w-xl transition-all duration-300">
+    <div class="glass-hud rounded-2xl p-3 sm:p-3.5 space-y-2.5">
+      <!-- Baris 1: Tombol Play/Pause, Replay, & Scrubber Timeline 0%-100% -->
+      <div class="flex items-center gap-2.5">
+        <button id="play-btn" title="Putar / Jeda (Spasi)"
+          class="flex-shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/10 flex items-center justify-center text-white transition-all">
+          <svg id="icon-pause" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+            <rect x="6" y="4" width="4" height="16" rx="1.2"/>
+            <rect x="14" y="4" width="4" height="16" rx="1.2"/>
+          </svg>
+          <svg id="icon-play" class="w-4 h-4 hidden ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M6.5 4.8a1 1 0 011.53-.85l11.2 7.2a1 1 0 010 1.7l-11.2 7.2A1 1 0 016.5 19.2V4.8z"/>
+          </svg>
+        </button>
+
+        <button id="replay-btn" title="Ulangi Siklus dari Awal (R)"
+          class="flex-shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/10 flex items-center justify-center text-slate-200 hover:text-white transition-all">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 0113.66-5.66L20 8.5M20 4v4.5h-4.5"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 01-13.66 5.66L4 15.5"/>
+          </svg>
+        </button>
+
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between text-[10px] sm:text-[11px] mb-1">
+            <span class="text-slate-400">Siklus Mekar &amp; Gugur</span>
+            <span id="progress-pct" class="font-mono font-medium text-slate-200">0%</span>
+          </div>
+          <input id="progress-slider" type="range" min="0" max="100" step="0.1" value="0" class="cycle-slider w-full">
+        </div>
+      </div>
+
+      <!-- Baris 2: 4 Preset Nuansa Warna & Panduan Interaksi -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] text-slate-400 font-medium">Nuansa:</span>
+          <div class="flex items-center gap-2">
+            <!-- 0: Botani Alami -->
+            <button data-mood="0" title="Botani Alami"
+              class="mood-btn swatch-active w-5 h-5 sm:w-6 sm:h-6 rounded-full transition-all duration-200"
+              style="background: linear-gradient(135deg, #be123c 0%, #f8fafc 50%, #3730a3 100%);"></button>
+            <!-- 1: Senja Hangat -->
+            <button data-mood="1" title="Senja Hangat"
+              class="mood-btn w-5 h-5 sm:w-6 sm:h-6 rounded-full transition-all duration-200 opacity-80 hover:opacity-100"
+              style="background: linear-gradient(135deg, #ea580c 0%, #fbbf24 52%, #fda4af 100%);"></button>
+            <!-- 2: Biolume Malam -->
+            <button data-mood="2" title="Biolume Malam"
+              class="mood-btn w-5 h-5 sm:w-6 sm:h-6 rounded-full transition-all duration-200 opacity-80 hover:opacity-100"
+              style="background: linear-gradient(135deg, #1e1b4b 0%, #8b5cf6 50%, #22d3ee 100%);"></button>
+            <!-- 3: Pastel Taman -->
+            <button data-mood="3" title="Pastel Taman"
+              class="mood-btn w-5 h-5 sm:w-6 sm:h-6 rounded-full transition-all duration-200 opacity-80 hover:opacity-100"
+              style="background: linear-gradient(135deg, #fbcfe8 0%, #fef3c7 50%, #c7d2fe 100%);"></button>
+          </div>
+          <span id="mood-name" class="text-[11px] font-medium text-slate-200 ml-0.5">Botani Alami</span>
+        </div>
+
+        <div class="text-[10px] text-slate-400 flex items-center gap-1.5">
+          <span class="hidden sm:inline">Geser: Putar • Scroll: Zoom •</span>
+          <span><kbd class="px-1 py-0.5 rounded bg-white/10 text-slate-200 font-mono text-[9px]">H</kbd> HUD</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const TAU = Math.PI * 2;
+      const GOLDEN_ANGLE = 2.399963229728653; // 137.507764°
+      const cv = document.getElementById('gl');
+      const gl = cv.getContext('webgl', {
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance'
+      });
+
+      if (!gl) {
+        document.getElementById('webgl-error').classList.remove('hidden');
+        return;
+      }
+
+      /* =========================================================================
+       * 1. UTILITAS MATEMATIKA & PRNG DETERMINISTIK
+       * ========================================================================= */
+      let _seed = 20261130;
+      function setSeed(s) {
+        _seed = (s >>> 0) || 1;
+      }
+      function rand() {
+        _seed = (_seed * 1664525 + 1013904223) >>> 0;
+        return _seed / 4294967296;
+      }
+      const rnd = (a, b) => a + rand() * (b - a);
+      const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+      const smooth = (a, b, x) => {
+        const t = clamp((x - a) / (b - a));
+        return t * t * (3 - 2 * t);
+      };
+      const mix3 = (a, b, t) => [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+      ];
+      const norm = v => {
+        const l = Math.hypot(v[0], v[1], v[2]) || 1;
+        return [v[0] / l, v[1] / l, v[2] / l];
+      };
+      const cross = (a, b) => [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0]
+      ];
+      const LIGHT = norm([-0.38, 0.62, 0.72]);
+
+      /**
+       * Membentuk basis koordinat ortonormal lokal frame(center, axis)
+       * dengan sumbu Z lokal sejajar arah pertumbuhan bunga/daun.
+       */
+      function frame(center, axis) {
+        const Z = norm(axis);
+        let X = cross([0, 1, 0], Z);
+        if (Math.hypot(X[0], X[1], X[2]) < 1e-3) X = [1, 0, 0];
+        X = norm(X);
+        const Y = cross(Z, X);
+        return {
+          pt: p => [
+            center[0] + X[0] * p[0] + Y[0] * p[1] + Z[0] * p[2],
+            center[1] + X[1] * p[0] + Y[1] * p[1] + Z[1] * p[2],
+            center[2] + X[2] * p[0] + Y[2] * p[1] + Z[2] * p[2]
+          ],
+          dir: p => [
+            X[0] * p[0] + Y[0] * p[1] + Z[0] * p[2],
+            X[1] * p[0] + Y[1] * p[1] + Z[1] * p[2],
+            X[2] * p[0] + Y[2] * p[1] + Z[2] * p[2]
+          ]
+        };
+      }
+
+      /* =========================================================================
+       * 2. STRUKTUR BUFFER VERTEX (21 FLOATS = 84 BYTES / VERTEX)
+       *   aPos0  (3 floats, offset  0): Posisi kuncup tertutup
+       *   aPos1  (3 floats, offset 12): Posisi mekar penuh
+       *   aCol   (3 floats, offset 24): Warna dasar RGB
+       *   aVec   (3 floats, offset 36): Vektor filamen rambut / drift serbuk sari
+       *   aMeta  (4 floats, offset 48): [seed, tipFlag, bloomDelay, fallDelay]
+       *   aPivot (3 floats, offset 64): Titik poros 3D kelopak untuk rotasi gugur
+       *   aRole  (2 floats, offset 76): [roleType, petalSeed]
+       *
+       *   roleType:
+       *     0.0 = Batang, daun, benang sari, putik, garis konstelasi latar
+       *     1.0 = Kelopak / bract / lonceng bunga (ikut mekar & berguguran)
+       *     2.0 = Filamen rambut tepi kelopak (ikut gugur menempel pada kelopaknya)
+       *     3.0 = Serbuk sari emas melayang
+       * ========================================================================= */
+      let PTS = [];
+      let HAIR = [];
+      let CONN = [];
+      let POLLEN = [];
+      let surfSamples = [];
+      const ZERO3 = [0, 0, 0];
+
+      function put(arr, p0, p1, col, vec, seed, tipFlag, bloomDelay, fallDelay, pivot = ZERO3, role = 0.0, petalSeed = 0.0) {
+        arr.push(
+          p0[0], p0[1], p0[2],
+          p1[0], p1[1], p1[2],
+          col[0], col[1], col[2],
+          vec[0], vec[1], vec[2],
+          seed, tipFlag, bloomDelay, fallDelay,
+          pivot[0], pivot[1], pivot[2],
+          role, petalSeed
+        );
+      }
+
+      /* =========================================================================
+       * 3. GENERATOR ANATOMI BATANG & DAUN BOTANIS
+       * ========================================================================= */
+      function addStem(topPt, ctrlPt, botPt, radTop, radBot, nPts, tintA, tintB) {
+        for (let i = 0; i < nPts; i++) {
+          const t = rand();
+          const m = 1 - t;
+          const th = rnd(0, TAU);
+          const cx = m * m * topPt[0] + 2 * m * t * ctrlPt[0] + t * t * botPt[0];
+          const cy = m * m * topPt[1] + 2 * m * t * ctrlPt[1] + t * t * botPt[1];
+          const cz = m * m * topPt[2] + 2 * m * t * ctrlPt[2] + t * t * botPt[2];
+
+          const rad = radTop + (radBot - radTop) * t;
+          const nx = Math.cos(th);
+          const nz = Math.sin(th);
+          const p = [cx + nx * rad, cy, cz + nz * rad];
+
+          const diff = Math.max(0, nx * LIGHT[0] + Math.abs(nz) * LIGHT[2]);
+          const sh = (0.28 + 0.72 * diff) * (0.68 + 0.32 * (1 - t)) * rnd(0.85, 1.14);
+          const c = mix3(tintA, tintB, 1 - t);
+          put(PTS, p, p, [c[0] * sh, c[1] * sh, c[2] * sh], ZERO3, rand(), 0.0, 0.0, -1.0, ZERO3, 0.0, 0.0);
+
+          if (i % 36 === 0) surfSamples.push({ p0: p, p1: p, bloomDelay: 0.0 });
+        }
+      }
+
+      function addBotanicalLeaf(origin, axis, az, L, W, opts, nPts, nHair) {
+        const fr = frame(origin, axis);
+        const ca = Math.cos(az);
+        const sa = Math.sin(az);
+        const tw = opts.tw || 0.0;
+        const arch = opts.arch || 0.5;
+        const cup = opts.cup || 0.25;
+        const serrate = opts.serrate || 0.0;
+        const colBase = opts.colBase || [0.09, 0.26, 0.10];
+        const colTip = opts.colTip || [0.28, 0.50, 0.18];
+        const hairBase = opts.hairBase || [0.32, 0.54, 0.28];
+        const hairTip = opts.hairTip || [0.64, 0.80, 0.56];
+
+        function leafPos(u, v) {
+          const uc = clamp(u, 0, 1);
+          const serr = serrate > 0 ? (1.0 - serrate * (0.5 + 0.5 * Math.sin(uc * 44.0)) * smooth(0.15, 0.92, uc)) : 1.0;
+          const w = W * Math.pow(Math.sin(Math.PI * Math.pow(uc, 0.72)), 0.76) * serr;
+          const z = L * (uc - 0.16 * uc * uc * arch);
+          const r = L * (0.06 * uc + 0.38 * uc * uc * arch);
+          const cDepth = cup * w * (1.0 - 0.35 * uc) * v * v;
+          const ang = tw * uc;
+          const sv = v * w;
+          const side = sv * Math.cos(ang) - cDepth * Math.sin(ang);
+          const inward = sv * Math.sin(ang) + cDepth * Math.cos(ang);
+          const rad = r - inward;
+          return [ca * rad - sa * side, sa * rad + ca * side, z];
+        }
+
+        const e = 0.008;
+        for (let i = 0; i < nPts; i++) {
+          const u = Math.pow(rand(), 0.86);
+          const v = rnd(-1, 1);
+          const av = Math.abs(v);
+          const P = leafPos(u, v);
+          const Pu = leafPos(Math.min(1, u + e), v);
+          const Pv = leafPos(u, Math.min(1, v + e));
+          let n = fr.dir(norm(cross(
+            [Pu[0] - P[0], Pu[1] - P[1], Pu[2] - P[2]],
+            [Pv[0] - P[0], Pv[1] - P[1], Pv[2] - P[2]]
+          )));
+          if (n[2] < 0) n = [-n[0], -n[1], -n[2]];
+
+          const Wp = fr.pt(P);
+          let c = mix3(colBase, colTip, 0.25 + 0.65 * u * rnd(0.7, 1.1));
+          if (av < 0.07) c = mix3(c, colTip, 0.5);
+          const diff = Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);
+          const sh = (0.30 + 0.78 * diff) * (0.58 + 0.42 * smooth(0, 0.25, u)) * rnd(0.85, 1.15);
+
+          put(PTS, Wp, Wp, [c[0] * sh, c[1] * sh, c[2] * sh], ZERO3, rand(), 0.0, 0.0, -1.0, ZERO3, 0.0, 0.0);
+          if (i % 30 === 0) surfSamples.push({ p0: Wp, p1: Wp, bloomDelay: 0.0 });
+        }
+
+        for (let i = 0; i < nHair; i++) {
+          const u = rnd(0.12, 0.98);
+          const v = rand() < 0.5 ? -1 : 1;
+          const P = leafPos(u, v);
+          const Q = leafPos(Math.min(1, u + 0.03), v);
+          let d = norm([Q[0] - P[0], Q[1] - P[1], Q[2] - P[2]]);
+          d = norm([d[0] + rnd(-0.35, 0.35), d[1] + rnd(-0.35, 0.35), d[2] + rnd(-0.35, 0.35)]);
+          const Wp = fr.pt(P);
+          const V = fr.dir(d).map(x => x * L * rnd(0.02, 0.045));
+          const sd = rand();
+          put(HAIR, Wp, Wp, hairBase, V, sd, 0.0, 0.0, -1.0, ZERO3, 0.0, 0.0);
+          put(HAIR, Wp, Wp, hairTip, V, sd, 1.0, 0.0, -1.0, ZERO3, 0.0, 0.0);
+        }
+      }
+
+      /* =========================================================================
+       * 4. SPESIES 1: ROSE (MAWAR SPIRAL PHYLLOTAXIS 137.5°)
+       * ========================================================================= */
+      function addRose(center, axis, L, baseBloomDelay, density) {
+        const fr = frame(center, axis);
+        const azStart = rnd(0, TAU);
+        const totalPetals = 20;
+
+        // Warna mawar beludru (deep ruby wine -> rich crimson -> rose pink -> luminous edge)
+        const cWine = [0.30, 0.01, 0.08];
+        const cCrimson = [0.84, 0.05, 0.21];
+        const cPink = [0.97, 0.34, 0.52];
+        const cRim = [1.00, 0.72, 0.80];
+
+        // Inti putik/stamen tersembunyi di tengah spiral mawar
+        const corePts = Math.max(90, Math.round(240 * density));
+        for (let i = 0; i < corePts; i++) {
+          const th = rnd(0, TAU);
+          const r = L * 0.06 * Math.sqrt(rand());
+          const z = L * rnd(0.08, 0.22);
+          const W = fr.pt([r * Math.cos(th), r * Math.sin(th), z]);
+          const col = mix3([0.75, 0.45, 0.10], [0.98, 0.80, 0.22], rand());
+          put(PTS, W, W, col, ZERO3, rand(), 0.0, baseBloomDelay, -1.0, ZERO3, 0.0, 0.0);
+        }
+
+        for (let idx = 0; idx < totalPetals; idx++) {
+          const tLayer = idx / (totalPetals - 1); // 0 = pusat spiral, 1 = kelopak terluar
+          const az = azStart + idx * GOLDEN_ANGLE + rnd(-0.08, 0.08);
+          const ca = Math.cos(az);
+          const sa = Math.sin(az);
+
+          const pL = L * (0.46 + 0.34 * Math.pow(tLayer, 0.75));
+          const pW = pL * (0.44 + 0.24 * tLayer);
+          const r0Closed = L * (0.025 + 0.11 * Math.pow(tLayer, 0.95));
+          const r0Open = L * (0.032 + 0.17 * Math.pow(tLayer, 0.90));
+
+          const closedPhi0 = 0.14 + 0.28 * tLayer;
+          const openPhi0 = 0.22 + 0.86 * Math.pow(tLayer, 0.88);
+          const openA1 = 0.18 + 0.45 * tLayer;
+          const cupClosed = 0.68 - 0.16 * tLayer;
+          const cupOpen = 0.58 - 0.24 * tLayer;
+          const rollAmount = smooth(0.35, 1.0, tLayer) * 0.32;
+          const rufPhase = rnd(0, TAU);
+
+          const N = 48;
+          const R0 = new Float32Array(N + 1), Z0 = new Float32Array(N + 1), PH0 = new Float32Array(N + 1);
+          const R1 = new Float32Array(N + 1), Z1 = new Float32Array(N + 1), PH1 = new Float32Array(N + 1);
+
+          let rA = r0Closed, zA = 0.04 * L * (1 - tLayer);
+          let rB = r0Open, zB = 0.02 * L * (1 - tLayer);
+          const ds = pL / N;
+
+          for (let i = 0; i <= N; i++) {
+            const u = i / N;
+            // Kuncup mawar: tegak dan sedikit melengkung masuk di ujung
+            const phA = closedPhi0 * (1.0 - 1.15 * u * u);
+            // Mekar mawar: kelopak luar melengkung balik (recurved) di bagian atas
+            const recurve = smooth(0.62, 1.0, u) * (0.35 + 0.95 * tLayer);
+            const phB = openPhi0 + openA1 * u + recurve;
+
+            R0[i] = rA; Z0[i] = zA; PH0[i] = phA;
+            R1[i] = rB; Z1[i] = zB; PH1[i] = phB;
+
+            rA += Math.sin(phA) * ds;
+            zA += Math.cos(phA) * ds;
+            rB += Math.sin(phB) * ds;
+            zB += Math.cos(phB) * ds;
+          }
+
+          function rosePos(u, v, isOpen) {
+            const uc = clamp(u, 0, 1);
+            const f = uc * N;
+            const i = Math.min(N - 1, f | 0);
+            const t = f - i;
+            const R = isOpen ? R1 : R0;
+            const Z = isOpen ? Z1 : Z0;
+            const PH = isOpen ? PH1 : PH0;
+
+            const rr = R[i] + (R[i + 1] - R[i]) * t;
+            const zz = Z[i] + (Z[i + 1] - Z[i]) * t;
+            const ph = PH[i] + (PH[i + 1] - PH[i]) * t;
+
+            // Bentuk kelopak mawar membulat lebar di bagian atas (heart-rounded)
+            const w = pW * Math.pow(Math.sin(Math.PI * Math.pow(uc, 0.62)), 0.58);
+            const nr = -Math.cos(ph);
+            const nz = Math.sin(ph);
+
+            const v2 = v * v;
+            const cup = (isOpen ? cupOpen : cupClosed) * v2;
+            const edgeRoll = isOpen ? (-rollAmount * Math.pow(smooth(0.68, 1.0, uc), 1.6) * (0.3 + 0.7 * v2)) : 0.0;
+            const wave = (isOpen ? 0.06 : 0.02) * Math.sin(uc * 11.0 + rufPhase + v * 1.6) * v2;
+            const nAmt = w * (cup + edgeRoll + wave);
+
+            const sv = v * w;
+            const rad = rr + nr * nAmt;
+            const zloc = zz + nz * nAmt;
+            const tang = sv;
+            return [ca * rad - sa * tang, sa * rad + ca * tang, zloc];
+          }
+
+          // Kelopak luar mekar lebih dulu (1 - tLayer) dan gugur lebih dulu (1 - tLayer)
+          const petalBloomDelay = baseBloomDelay + (1.0 - tLayer) * 0.16 + rnd(-0.02, 0.02);
+          const petalFallDelay = clamp((1.0 - tLayer) * 0.44 + rnd(-0.03, 0.03), 0.0, 0.54);
+          const petalSeed = rand();
+          const pivotWorld = fr.pt(rosePos(0.38, 0.0, true));
+
+          const ptsCount = Math.max(180, Math.round((460 + 280 * tLayer) * density));
+          const hairCount = Math.max(10, Math.round((24 + 16 * tLayer) * density));
+
+          for (let i = 0; i < ptsCount; i++) {
+            const u = Math.pow(rand(), 0.82);
+            const v = rnd(-1, 1);
+            const av = Math.abs(v);
+            const P0 = rosePos(u, v, false);
+            const P1 = rosePos(u, v, true);
+
+            const W0 = fr.pt(P0);
+            const W1 = fr.pt(P1);
+
+            // Gradasi warna beludru mawar
+            let c = mix3(cWine, cCrimson, smooth(0.08, 0.55, u) * (0.45 + 0.55 * tLayer));
+            c = mix3(c, cPink, smooth(0.55, 0.95, u) * (0.35 + 0.65 * av));
+            c = mix3(c, cRim, smooth(0.86, 1.0, u) * 0.55);
+
+            // Shading beludru arah cahaya & kedalaman lipatan dalam
+            const radialDir = norm([P1[0], P1[1], P1[2] * 0.4]);
+            const nWorld = fr.dir(radialDir);
+            const diff = Math.max(0, nWorld[0] * LIGHT[0] + nWorld[1] * LIGHT[1] + nWorld[2] * LIGHT[2]);
+            const innerAO = 0.42 + 0.58 * smooth(0.0, 0.45, u) * (0.45 + 0.55 * tLayer);
+            let sh = (0.38 + 0.80 * diff) * innerAO * rnd(0.86, 1.15);
+            if (rand() < 0.035) sh *= 1.5;
+
+            put(PTS, W0, W1, [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)],
+              ZERO3, rand(), 0.0, petalBloomDelay, petalFallDelay, pivotWorld, 1.0, petalSeed);
+
+            if (i % 34 === 0) surfSamples.push({ p0: W0, p1: W1, bloomDelay: petalBloomDelay });
+          }
+
+          for (let i = 0; i < hairCount; i++) {
+            const u = rnd(0.45, 1.0);
+            const v = rnd(-1, 1);
+            const P0 = rosePos(u, v, false);
+            const P1 = rosePos(u, v, true);
+            const Q1 = rosePos(Math.min(1.0, u + 0.04), clamp(v * 1.1, -1, 1), true);
+            let d = norm([Q1[0] - P1[0], Q1[1] - P1[1], Q1[2] - P1[2]]);
+            d = norm([d[0] + rnd(-0.4, 0.4), d[1] + rnd(-0.4, 0.4), d[2] + rnd(-0.3, 0.4)]);
+            const W0 = fr.pt(P0);
+            const W1 = fr.pt(P1);
+            const V = fr.dir(d).map(x => x * pL * rnd(0.03, 0.07));
+            const sd = rand();
+
+            put(HAIR, W0, W1, [0.95, 0.45, 0.60], V, sd, 0.0, petalBloomDelay, petalFallDelay, pivotWorld, 2.0, petalSeed);
+            put(HAIR, W0, W1, [1.00, 0.80, 0.86], V, sd, 1.0, petalBloomDelay, petalFallDelay, pivotWorld, 2.0, petalSeed);
+          }
+        }
+
+        // Serbuk sari halus
+        const pollenCount = Math.max(30, Math.round(80 * density));
+        for (let i = 0; i < pollenCount; i++) {
+          const ang = rnd(0, TAU);
+          const rad = L * rnd(0.06, 0.45);
+          const p0 = fr.pt([Math.cos(ang) * rad * 0.4, Math.sin(ang) * rad * 0.4, L * rnd(0.15, 0.45)]);
+          const p1 = fr.pt([Math.cos(ang) * rad * 1.3, Math.sin(ang) * rad * 1.3, L * rnd(0.45, 1.25)]);
+          const col = mix3([1.0, 0.78, 0.36], [1.0, 0.94, 0.76], rand());
+          put(POLLEN, p0, p1, col, [rnd(-0.28, 0.28), rnd(0.25, 0.78), rnd(-0.28, 0.28)],
+            rand(), 2.0, baseBloomDelay, -1.0, ZERO3, 3.0, 0.0);
+        }
+      }
+
+      /* =========================================================================
+       * 5. SPESIES 2: LILY (LILI ORIENTAL — 6 TEPAL RECURVED + BINTIK + BENANG SARI)
+       * ========================================================================= */
+      function addLily(center, axis, L, baseBloomDelay, density) {
+        const fr = frame(center, axis);
+        const azStart = rnd(0, TAU);
+
+        const cCrimson = [0.84, 0.06, 0.26];
+        const cPink = [0.96, 0.34, 0.54];
+        const cPale = [1.00, 0.88, 0.92];
+        const cDeep = [0.38, 0.01, 0.11];
+        const cNectar = [0.90, 0.84, 0.20];
+
+        // 3 kelopak luar (k=0) & 3 kelopak dalam lebih lebar (k=1)
+        for (let k = 0; k < 2; k++) {
+          const isInner = k === 1;
+          for (let i = 0; i < 3; i++) {
+            const az = azStart + (i * TAU) / 3 + (isInner ? TAU / 6 : 0) + rnd(-0.08, 0.08);
+            const ca = Math.cos(az);
+            const sa = Math.sin(az);
+
+            const pL = L * rnd(0.92, 1.04);
+            const pW = pL * (isInner ? rnd(0.21, 0.24) : rnd(0.16, 0.19));
+            const r0 = 0.03 * pL;
+
+            const openPhi0 = rnd(0.68, 0.86);
+            const openA1 = rnd(0.88, 1.18);
+            const openA2 = rnd(1.15, 2.05);
+            const tw = rnd(-0.55, 0.55);
+            const bend = rnd(-0.12, 0.12);
+            const cupK = rnd(0.22, 0.36);
+            const ruf = rnd(0.14, 0.25);
+            const frWave = rnd(15, 24);
+            const phWave = rnd(0, TAU);
+
+            const N = 64;
+            const R0 = new Float32Array(N + 1), Z0 = new Float32Array(N + 1), PH0 = new Float32Array(N + 1);
+            const R1 = new Float32Array(N + 1), Z1 = new Float32Array(N + 1), PH1 = new Float32Array(N + 1);
+            let rA = r0, zA = 0, rB = r0, zB = 0;
+            const ds = pL / N;
+
+            for (let j = 0; j <= N; j++) {
+              const u = j / N;
+              // Kuncup lili memanjang runcing tertutup rapat
+              const phA = 0.44 * (1.0 - 1.75 * Math.pow(u, 0.90));
+              // Mekar lili melengkung lebar ke belakang
+              const phB = openPhi0 + openA1 * u + openA2 * u * u * u;
+              R0[j] = rA; Z0[j] = zA; PH0[j] = phA;
+              R1[j] = rB; Z1[j] = zB; PH1[j] = phB;
+              rA += Math.sin(phA) * ds; zA += Math.cos(phA) * ds;
+              rB += Math.sin(phB) * ds; zB += Math.cos(phB) * ds;
+            }
+
+            const widthFn = u => pW * Math.pow(Math.sin(Math.PI * Math.pow(clamp(u, 0, 1), 0.78)), 0.72);
+
+            function lilyPos(u, v, isOpen) {
+              const uc = clamp(u, 0, 1);
+              const f = uc * N;
+              const idx = Math.min(N - 1, f | 0);
+              const t = f - idx;
+              const R = isOpen ? R1 : R0;
+              const Z = isOpen ? Z1 : Z0;
+              const PH = isOpen ? PH1 : PH0;
+
+              const rr = R[idx] + (R[idx + 1] - R[idx]) * t;
+              const zz = Z[idx] + (Z[idx + 1] - Z[idx]) * t;
+              const ph = PH[idx] + (PH[idx + 1] - PH[idx]) * t;
+
+              const w = widthFn(uc);
+              const nr = -Math.cos(ph);
+              const nz = Math.sin(ph);
+              const twist = (isOpen ? tw : tw * 0.15) * uc;
+              const ct = Math.cos(twist);
+              const st = Math.sin(twist);
+
+              const v2 = v * v;
+              const rufScale = isOpen ? ruf : ruf * 0.15;
+              const off = w * (
+                -(isOpen ? cupK : 0.42) * v2 +
+                rufScale * Math.sin(uc * frWave + phWave + v * 1.3) * v2 * smooth(0.15, 0.6, uc) -
+                0.10 * Math.exp(-v2 / 0.022)
+              );
+
+              const sv = v * w;
+              const sideAmt = sv * ct - off * st;
+              const nAmt = sv * st + off * ct;
+              const rad = rr + nr * nAmt;
+              const zloc = zz + nz * nAmt;
+              const tang = sideAmt + (isOpen ? bend : 0.0) * uc * uc * pL;
+              return [ca * rad - sa * tang, sa * rad + ca * tang, zloc];
+            }
+
+            // Bintik-bintik nektar marun khas lili oriental
+            const spots = [];
+            for (let s = 0; s < 75; s++) {
+              spots.push([0.08 + 0.58 * Math.pow(rand(), 1.25), rnd(-0.78, 0.78), rnd(0.005, 0.012) * pL]);
+            }
+
+            const petalBloomDelay = baseBloomDelay + (isInner ? 0.10 : -0.04) + rnd(-0.02, 0.02);
+            const petalFallDelay = clamp((isInner ? 0.24 : 0.02) + i * 0.065 + rnd(-0.02, 0.02), 0.0, 0.52);
+            const petalSeed = rand();
+            const pivotWorld = fr.pt(lilyPos(0.42, 0.0, true));
+
+            const nPts = Math.max(1100, Math.round((isInner ? 2800 : 2400) * density));
+            const nHair = Math.max(60, Math.round(160 * density));
+            const e = 0.005;
+
+            for (let j = 0; j < nPts; j++) {
+              const u = Math.pow(rand(), 0.85);
+              const v = rnd(-1, 1);
+              const av = Math.abs(v);
+              const P0 = lilyPos(u, v, false);
+              const P1 = lilyPos(u, v, true);
+              const P1u = lilyPos(Math.min(1, u + e), v, true);
+              const P1v = lilyPos(u, Math.min(1, v + e), true);
+
+              let nl = norm(cross(
+                [P1u[0] - P1[0], P1u[1] - P1[1], P1u[2] - P1[2]],
+                [P1v[0] - P1[0], P1v[1] - P1[1], P1v[2] - P1[2]]
+              ));
+              let nWorld = fr.dir(nl);
+              if (nWorld[2] < 0) nWorld = [-nWorld[0], -nWorld[1], -nWorld[2]];
+
+              const W0 = fr.pt(P0);
+              const W1 = fr.pt(P1);
+
+              let c = mix3(cCrimson, cPink, smooth(0.28, 0.85, av));
+              if (av < 0.12 && u > 0.22) c = mix3(c, cDeep, 0.36 * (1 - av / 0.12));
+              c = mix3(c, cPale, Math.max(smooth(0.78, 1.0, av), smooth(0.85, 1.0, u) * 0.65));
+              const nect = (1 - smooth(0.12, 0.48, u)) * (1 - smooth(0.08, 0.32 + 0.2 * (1 - u), av));
+              c = mix3(c, cNectar, nect);
+
+              const w = widthFn(u);
+              for (let s = 0; s < spots.length; s++) {
+                const sp = spots[s];
+                const du = (u - sp[0]) * pL;
+                const dv = (v - sp[1]) * w;
+                if (du * du * 0.5 + dv * dv < sp[2] * sp[2]) {
+                  c = mix3(c, cDeep, 0.88);
+                  break;
+                }
+              }
+
+              const diff = Math.max(0, nWorld[0] * LIGHT[0] + nWorld[1] * LIGHT[1] + nWorld[2] * LIGHT[2]);
+              let sh = (0.36 + 0.80 * diff) * (0.55 + 0.45 * smooth(0, 0.3, u)) * rnd(0.85, 1.15);
+              if (rand() < 0.04) sh *= 1.5;
+
+              put(PTS, W0, W1, [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)],
+                ZERO3, rand(), 0.0, petalBloomDelay, petalFallDelay, pivotWorld, 1.0, petalSeed);
+
+              if (j % 32 === 0) surfSamples.push({ p0: W0, p1: W1, bloomDelay: petalBloomDelay });
+            }
+
+            for (let j = 0; j < nHair; j++) {
+              const u = 0.08 + 0.92 * Math.pow(rand(), 0.8);
+              const v = rand() < 0.5 ? -1 : 1;
+              const P0 = lilyPos(u, v, false);
+              const P1 = lilyPos(u, v, true);
+              const Q1 = lilyPos(Math.min(1.0, u + 0.03), clamp(v * 1.2, -1, 1), true);
+              let d = norm([Q1[0] - P1[0], Q1[1] - P1[1], Q1[2] - P1[2]]);
+              d = norm([d[0] + rnd(-0.45, 0.45), d[1] + rnd(-0.45, 0.45), d[2] + rnd(-0.45, 0.45)]);
+              const len = pL * rnd(0.025, 0.072) * (rand() < 0.08 ? 2.0 : 1.0);
+              const W0 = fr.pt(P0);
+              const W1 = fr.pt(P1);
+              const V = fr.dir(d).map(x => x * len);
+              const sd = rand();
+
+              put(HAIR, W0, W1, [0.97, 0.80, 0.86], V, sd, 0.0, petalBloomDelay, petalFallDelay, pivotWorld, 2.0, petalSeed);
+              put(HAIR, W0, W1, [1.00, 0.95, 0.96], V, sd, 1.0, petalBloomDelay, petalFallDelay, pivotWorld, 2.0, petalSeed);
+            }
+          }
+        }
+
+        // 6 Benang Sari melengkung + kepala sari T-shaped + 1 Putik tengah (tetap berdiri saat kelopak gugur)
+        const stBase = rnd(0, TAU);
+        for (let i = 0; i < 7; i++) {
+          const isPistil = i === 6;
+          const a = isPistil ? rnd(0, TAU) : stBase + (i * TAU) / 6 + rnd(-0.22, 0.22);
+          const len = L * (isPistil ? 0.78 : rnd(0.56, 0.68));
+          const spreadClosed = isPistil ? 0.03 : 0.06;
+          const spreadOpen = isPistil ? 0.14 : rnd(0.28, 0.42);
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+
+          const at = (t, spr) => {
+            const r = spr * len * t * t;
+            const z = len * t * (1.0 - 0.14 * t);
+            return [ca * r, sa * r, z];
+          };
+
+          const filPts = Math.max(110, Math.round(280 * density));
+          for (let j = 0; j < filPts; j++) {
+            const t = rand();
+            const p0 = at(t, spreadClosed);
+            const p1 = at(t, spreadOpen);
+            const jit = 0.007 * L;
+            const ox = rnd(-jit, jit), oy = rnd(-jit, jit), oz = rnd(-jit, jit);
+            const c = isPistil ? [0.70, 0.82, 0.40] : mix3([0.78, 0.86, 0.34], [0.98, 0.78, 0.20], t);
+            const sh = rnd(0.75, 1.15);
+            put(PTS,
+              fr.pt([p0[0] + ox, p0[1] + oy, p0[2] + oz]),
+              fr.pt([p1[0] + ox, p1[1] + oy, p1[2] + oz]),
+              [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)],
+              ZERO3, rand(), 0.0, baseBloomDelay, -1.0, ZERO3, 0.0, 0.0
+            );
+          }
+
+          const tip0 = at(1, spreadClosed), t0A = at(0.95, spreadClosed);
+          const tip1 = at(1, spreadOpen), t0B = at(0.95, spreadOpen);
+          const ax = norm([tip1[0] - t0B[0], tip1[1] - t0B[1], tip1[2] - t0B[2]]);
+          const side = norm(cross(ax, [ca, sa, 0.3]));
+          const along = isPistil ? ax : side;
+          const o2 = cross(along, isPistil ? side : ax);
+          const hl = (isPistil ? 0.024 : 0.075) * L;
+          const anthPts = Math.max(80, Math.round((isPistil ? 130 : 260) * density));
+
+          for (let j = 0; j < anthPts; j++) {
+            const s = rnd(-1, 1);
+            const th = rnd(0, TAU);
+            const rr = (isPistil ? 0.024 : 0.020) * L * Math.sqrt(Math.max(0, 1 - s * s));
+            const off = [0, 1, 2].map(q =>
+              along[q] * s * hl + (o2[q] * Math.cos(th) + (isPistil ? side[q] : ax[q]) * Math.sin(th)) * rr
+            );
+            const c = isPistil ? [0.46, 0.54, 0.22] : mix3([0.58, 0.18, 0.04], [0.96, 0.55, 0.12], rand());
+            put(PTS,
+              fr.pt([tip0[0] + off[0], tip0[1] + off[1], tip0[2] + off[2]]),
+              fr.pt([tip1[0] + off[0], tip1[1] + off[1], tip1[2] + off[2]]),
+              c, ZERO3, rand(), 0.0, baseBloomDelay, -1.0, ZERO3, 0.0, 0.0
+            );
+          }
+        }
+
+        // Serbuk sari emas
+        const pollenCount = Math.max(40, Math.round(110 * density));
+        for (let i = 0; i < pollenCount; i++) {
+          const ang = rnd(0, TAU);
+          const rad = L * rnd(0.08, 0.58);
+          const p0 = fr.pt([Math.cos(ang) * rad * 0.35, Math.sin(ang) * rad * 0.35, L * rnd(0.2, 0.6)]);
+          const p1 = fr.pt([Math.cos(ang) * rad * 1.45, Math.sin(ang) * rad * 1.45, L * rnd(0.5, 1.55)]);
+          const col = mix3([1.0, 0.82, 0.28], [1.0, 0.96, 0.78], rand());
+          put(POLLEN, p0, p1, col, [rnd(-0.32, 0.32), rnd(0.30, 0.88), rnd(-0.32, 0.32)],
+            rand(), 2.0, baseBloomDelay, -1.0, ZERO3, 3.0, 0.0);
+        }
+      }
+
+      /* =========================================================================
+       * 6. SPESIES 3: EDELWEISS (BINTANG ALPEN BERBULU HALUS + KUNCUP EMAS TENGAH)
+       * ========================================================================= */
+      function addEdelweiss(center, axis, L, baseBloomDelay, density) {
+        const fr = frame(center, axis);
+        const azStart = rnd(0, TAU);
+
+        // Kelompok bunga tabung emas kecil (corymb) di tengah bintang edelweiss
+        const florets = 7;
+        for (let f = 0; f < florets; f++) {
+          const fAng = f === 0 ? 0 : (f * TAU) / (florets - 1) + rnd(-0.2, 0.2);
+          const fRad = f === 0 ? 0 : L * rnd(0.06, 0.115);
+          const fCenter = [Math.cos(fAng) * fRad, Math.sin(fAng) * fRad, L * (f === 0 ? 0.055 : 0.042)];
+          const bRad = L * (f === 0 ? 0.052 : 0.042);
+          const fPts = Math.max(75, Math.round(170 * density));
+
+          for (let i = 0; i < fPts; i++) {
+            const u = Math.acos(1 - 2 * rand()) / Math.PI;
+            const th = rnd(0, TAU);
+            const su = Math.sin(u * Math.PI);
+            const px = fCenter[0] + bRad * su * Math.cos(th);
+            const py = fCenter[1] + bRad * su * Math.sin(th);
+            const pz = fCenter[2] + bRad * 0.72 * Math.cos(u * Math.PI);
+            const W = fr.pt([px, py, pz]);
+            const col = mix3([0.86, 0.64, 0.08], [1.00, 0.92, 0.30], 0.35 + 0.65 * Math.cos(u * Math.PI * 0.5) * rnd(0.7, 1.1));
+            put(PTS, W, W, col, ZERO3, rand(), 0.0, baseBloomDelay, -1.0, ZERO3, 0.0, 0.0);
+          }
+        }
+
+        // 13 Bract bintang edelweiss putih perak beludru (7 bract luar panjang + 6 bract dalam)
+        const totalBracts = 13;
+        for (let b = 0; b < totalBracts; b++) {
+          const isInner = b >= 7;
+          const idx = isInner ? b - 7 : b;
+          const ringCount = isInner ? 6 : 7;
+          const az = azStart + (idx * TAU) / ringCount + (isInner ? TAU / 14 : 0) + rnd(-0.14, 0.14);
+          const ca = Math.cos(az);
+          const sa = Math.sin(az);
+
+          const bL = L * (isInner ? rnd(0.46, 0.58) : rnd(0.64, 0.82));
+          const bW = bL * rnd(0.22, 0.28);
+          const r0 = L * 0.06;
+
+          // Kuncup edelweiss: bract terlipat ke atas melindungi inti emas
+          // Mekar edelweiss: membentang horizontal menyerupai bintang salju alpen
+          const closedPhi0 = isInner ? 0.22 : 0.32;
+          const openPhi0 = isInner ? rnd(1.18, 1.32) : rnd(1.36, 1.54);
+          const wavePh = rnd(0, TAU);
+          const bend = rnd(-0.10, 0.10);
+
+          function bractPos(u, v, isOpen) {
+            const uc = clamp(u, 0, 1);
+            const w = bW * Math.pow(Math.sin(Math.PI * Math.pow(uc, 0.74)), 0.78);
+            const ph = isOpen
+              ? (openPhi0 + 0.14 * Math.sin(uc * 4.5 + wavePh))
+              : (closedPhi0 * (1.0 - 0.85 * uc * uc));
+
+            const rad = r0 + Math.sin(ph) * bL * uc;
+            const zloc = Math.cos(ph) * bL * uc + (isOpen ? 0.03 * bL * Math.sin(uc * 6.0 + wavePh) : 0.0);
+            const cup = (isOpen ? 0.18 : 0.42) * w * v * v;
+            const tang = v * w + (isOpen ? bend : 0.0) * uc * uc * bL;
+
+            return [
+              ca * rad - sa * tang,
+              sa * rad + ca * tang,
+              zloc + cup
+            ];
+          }
+
+          const bractBloomDelay = baseBloomDelay + (isInner ? 0.08 : -0.02) + rnd(-0.02, 0.02);
+          const bractFallDelay = clamp((isInner ? 0.28 : 0.04) + idx * 0.045 + rnd(-0.02, 0.02), 0.0, 0.54);
+          const bractSeed = rand();
+          const pivotWorld = fr.pt(bractPos(0.35, 0.0, true));
+
+          const nPts = Math.max(240, Math.round((isInner ? 480 : 620) * density));
+          // Rambut putih perak ekstra lebat untuk tekstur woolly khas Edelweiss!
+          const nHair = Math.max(55, Math.round((isInner ? 120 : 165) * density));
+
+          for (let i = 0; i < nPts; i++) {
+            const u = Math.pow(rand(), 0.85);
+            const v = rnd(-1, 1);
+            const av = Math.abs(v);
+            const P0 = bractPos(u, v, false);
+            const P1 = bractPos(u, v, true);
+            const W0 = fr.pt(P0);
+            const W1 = fr.pt(P1);
+
+            // Warna ivory-silver-white dengan pangkal kehijauan lembut
+            let c = mix3([0.74, 0.78, 0.66], [0.96, 0.96, 0.94], smooth(0.05, 0.35, u));
+            c = mix3(c, [1.00, 0.99, 0.96], smooth(0.45, 0.95, u) * (0.4 + 0.6 * av));
+            const sh = rnd(0.84, 1.15) * (rand() < 0.05 ? 1.35 : 1.0);
+
+            put(PTS, W0, W1, [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)],
+              ZERO3, rand(), 0.0, bractBloomDelay, bractFallDelay, pivotWorld, 1.0, bractSeed);
+
+            if (i % 28 === 0) surfSamples.push({ p0: W0, p1: W1, bloomDelay: bractBloomDelay });
+          }
+
+          for (let i = 0; i < nHair; i++) {
+            const onEdge = rand() < 0.62;
+            const u = rnd(0.06, 1.0);
+            const v = onEdge ? (rand() < 0.5 ? -1 : 1) : rnd(-0.92, 0.92);
+            const P0 = bractPos(u, v, false);
+            const P1 = bractPos(u, v, true);
+            const Q1 = bractPos(Math.min(1.0, u + 0.04), clamp(v * 1.15, -1, 1), true);
+            let d = norm([Q1[0] - P1[0], Q1[1] - P1[1], Q1[2] - P1[2]]);
+            d = norm([d[0] + rnd(-0.65, 0.65), d[1] + rnd(-0.65, 0.65), d[2] + rnd(-0.45, 0.75)]);
+            const len = bL * rnd(0.045, 0.115);
+            const W0 = fr.pt(P0);
+            const W1 = fr.pt(P1);
+            const V = fr.dir(d).map(x => x * len);
+            const sd = rand();
+
+            put(HAIR, W0, W1, [0.90, 0.92, 0.95], V, sd, 0.0, bractBloomDelay, bractFallDelay, pivotWorld, 2.0, bractSeed);
+            put(HAIR, W0, W1, [1.00, 1.00, 1.00], V, sd, 1.0, bractBloomDelay, bractFallDelay, pivotWorld, 2.0, bractSeed);
+          }
+        }
+
+        // Serbuk sari keemasan lembut
+        const pollenCount = Math.max(25, Math.round(65 * density));
+        for (let i = 0; i < pollenCount; i++) {
+          const ang = rnd(0, TAU);
+          const rad = L * rnd(0.05, 0.42);
+          const p0 = fr.pt([Math.cos(ang) * rad * 0.4, Math.sin(ang) * rad * 0.4, L * 0.06]);
+          const p1 = fr.pt([Math.cos(ang) * rad * 1.3, Math.sin(ang) * rad * 1.3, L * rnd(0.35, 1.05)]);
+          const col = mix3([1.0, 0.88, 0.45], [1.0, 0.98, 0.88], rand());
+          put(POLLEN, p0, p1, col, [rnd(-0.25, 0.25), rnd(0.22, 0.72), rnd(-0.25, 0.25)],
+            rand(), 2.0, baseBloomDelay, -1.0, ZERO3, 3.0, 0.0);
+        }
+      }
+
+      /* =========================================================================
+       * 7. SPESIES 4: BLUEBELL (TANGKAI MELENGKUNG + 6 LONCENG MENGGANTUNG)
+       * ========================================================================= */
+      function addBluebell(topAnchor, rootPt, archAxis, L, baseBloomDelay, density) {
+        // Bangun tangkai utama yang melengkung anggun (nodding raceme) ke satu sisi
+        const frArch = frame(topAnchor, archAxis);
+        const curveSpan = L * 1.15;
+        const droopDepth = L * 0.58;
+
+        function racemePoint(s) {
+          // s = 0 di pangkal lengkungan atas, s = 1 di ujung tangkai yang menunduk
+          const x = curveSpan * s;
+          const y = L * 0.34 * Math.sin(Math.PI * s * 0.72) - droopDepth * Math.pow(s, 1.85);
+          const z = 0.08 * L * Math.sin(s * 3.0);
+          return frArch.pt([x, z, y]);
+        }
+
+        // Batang bawah dari akar ke titik mulai lengkungan raceme
+        const baseNode = racemePoint(0.0);
+        const stemCtrl = [
+          (baseNode[0] + rootPt[0]) * 0.5 + rnd(-0.15, 0.15),
+          (baseNode[1] + rootPt[1]) * 0.5,
+          (baseNode[2] + rootPt[2]) * 0.5 + rnd(-0.12, 0.12)
+        ];
+        addStem(baseNode, stemCtrl, rootPt, 0.022, 0.032, Math.max(450, Math.round(1100 * density)),
+          [0.14, 0.36, 0.18], [0.28, 0.52, 0.24]);
+
+        // Tangkai lengkung atas (raceme arch)
+        const archPts = Math.max(320, Math.round(750 * density));
+        for (let i = 0; i < archPts; i++) {
+          const s = rand();
+          const th = rnd(0, TAU);
+          const c = racemePoint(s);
+          const rad = (0.022 - 0.011 * s);
+          const p = [c[0] + Math.cos(th) * rad, c[1] + Math.sin(th) * rad * 0.5, c[2] + Math.sin(th) * rad];
+          const sh = rnd(0.75, 1.15);
+          const col = mix3([0.24, 0.48, 0.22], [0.36, 0.42, 0.62], smooth(0.4, 1.0, s));
+          put(PTS, p, p, [col[0] * sh, col[1] * sh, col[2] * sh], ZERO3, rand(), 0.0, 0.0, -1.0, ZERO3, 0.0, 0.0);
+          if (i % 30 === 0) surfSamples.push({ p0: p, p1: p, bloomDelay: 0.0 });
+        }
+
+        // 6 Kuntum lonceng biru (bell florets) menggantung di sepanjang lengkungan
+        const numBells = 6;
+        const cCobalt = [0.16, 0.24, 0.84];
+        const cIndigo = [0.36, 0.30, 0.94];
+        const cPeriwinkle = [0.64, 0.70, 1.00];
+
+        for (let b = 0; b < numBells; b++) {
+          const s = 0.14 + (b / (numBells - 1)) * 0.82;
+          const node = racemePoint(s);
+          const sideSign = (b % 2 === 0 ? 1 : -1) * rnd(0.5, 1.0);
+          const pedLen = L * rnd(0.11, 0.16);
+
+          // Titik gantung lonceng setelah tangkai kecil (pedicel)
+          const bellTop = [
+            node[0] + rnd(0.02, 0.06) * L,
+            node[1] - pedLen * 0.72,
+            node[2] + sideSign * pedLen * 0.55
+          ];
+
+          // Gambar pedicel kecil penghubung
+          const pedPts = Math.max(35, Math.round(80 * density));
+          for (let j = 0; j < pedPts; j++) {
+            const t = rand();
+            const p = mix3(node, bellTop, t);
+            put(PTS, p, p, [0.32, 0.38, 0.64], ZERO3, rand(), 0.0, 0.0, -1.0, ZERO3, 0.0, 0.0);
+          }
+
+          // Arah gantung lonceng mengarah ke bawah dengan sedikit ayunan keluar
+          const bellDir = norm([
+            rnd(0.05, 0.24),
+            -1.0,
+            sideSign * rnd(0.12, 0.32)
+          ]);
+          const frBell = frame(bellTop, bellDir);
+          const bellLen = L * (0.34 - 0.07 * s);
+          const bellRad = bellLen * 0.34;
+          const phaseRot = rnd(0, TAU);
+
+          const bellBloomDelay = baseBloomDelay + s * 0.14 + rnd(-0.02, 0.02);
+          const bellFallDelay = clamp(b * 0.075 + rnd(-0.02, 0.02), 0.0, 0.52);
+          const bellSeed = rand();
+          const pivotWorld = frBell.pt([0, 0, bellLen * 0.45]);
+
+          // Permukaan lonceng 6-lobus (tubular di pangkal, mekar melengkung keluar di mulut lonceng)
+          function bellPos(u, th, isOpen) {
+            const uc = clamp(u, 0, 1);
+            const lobe = Math.cos(6.0 * th + phaseRot);
+            const tubeProfile = Math.pow(Math.sin(Math.PI * Math.pow(uc, 0.65) * 0.68), 0.75);
+            const closedFlare = bellRad * (0.28 + 0.68 * tubeProfile) * (1.0 + 0.08 * lobe * uc);
+            const flareTip = isOpen ? Math.pow(smooth(0.55, 1.0, uc), 1.65) * bellRad * (0.85 + 0.28 * lobe) : 0.0;
+            const r = closedFlare + flareTip;
+            const z = bellLen * uc * (isOpen ? (1.0 - 0.12 * smooth(0.75, 1.0, uc)) : 1.0);
+            return [r * Math.cos(th), r * Math.sin(th), z];
+          }
+
+          const bPts = Math.max(240, Math.round(580 * density));
+          for (let j = 0; j < bPts; j++) {
+            const u = Math.pow(rand(), 0.85);
+            const th = rnd(0, TAU);
+            const lobe = Math.cos(6.0 * th + phaseRot);
+            const P0 = bellPos(u, th, false);
+            const P1 = bellPos(u, th, true);
+            const W0 = frBell.pt(P0);
+            const W1 = frBell.pt(P1);
+
+            let c = mix3(cCobalt, cIndigo, 0.5 + 0.5 * lobe);
+            c = mix3(c, cPeriwinkle, smooth(0.62, 1.0, u) * (0.45 + 0.55 * Math.max(0, lobe)));
+            if (u < 0.18) c = mix3(c, [0.22, 0.36, 0.48], 0.55);
+
+            const diff = Math.max(0, Math.cos(th) * LIGHT[0] - 0.4 * LIGHT[1] + Math.sin(th) * LIGHT[2]);
+            let sh = (0.45 + 0.72 * diff) * rnd(0.86, 1.16);
+            if (rand() < 0.04) sh *= 1.5;
+
+            put(PTS, W0, W1, [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)],
+              ZERO3, rand(), 0.0, bellBloomDelay, bellFallDelay, pivotWorld, 1.0, bellSeed);
+
+            if (j % 32 === 0) surfSamples.push({ p0: W0, p1: W1, bloomDelay: bellBloomDelay });
+          }
+
+          // Filamen bercahaya halus di bibir lonceng (ikut gugur bersama loncengnya)
+          const bHair = Math.max(14, Math.round(32 * density));
+          for (let j = 0; j < bHair; j++) {
+            const th = rnd(0, TAU);
+            const P0 = bellPos(0.95, th, false);
+            const P1 = bellPos(0.95, th, true);
+            const d = norm([Math.cos(th) * 0.8, Math.sin(th) * 0.8, 0.6]);
+            const W0 = frBell.pt(P0);
+            const W1 = frBell.pt(P1);
+            const V = frBell.dir(d).map(x => x * bellLen * rnd(0.08, 0.18));
+            const sd = rand();
+
+            put(HAIR, W0, W1, [0.55, 0.64, 1.00], V, sd, 0.0, bellBloomDelay, bellFallDelay, pivotWorld, 2.0, bellSeed);
+            put(HAIR, W0, W1, [0.86, 0.90, 1.00], V, sd, 1.0, bellBloomDelay, bellFallDelay, pivotWorld, 2.0, bellSeed);
+          }
+
+          // Benang sari krem kecil di dalam lonceng (tetap menempel di tangkai kecil)
+          const stPts = Math.max(20, Math.round(45 * density));
+          for (let j = 0; j < stPts; j++) {
+            const a = (j % 3) * (TAU / 3);
+            const t = rand();
+            const p = frBell.pt([Math.cos(a) * bellRad * 0.25, Math.sin(a) * bellRad * 0.25, bellLen * (0.25 + 0.45 * t)]);
+            put(PTS, p, p, [0.96, 0.94, 0.78], ZERO3, rand(), 0.0, bellBloomDelay, -1.0, ZERO3, 0.0, 0.0);
+          }
+        }
+
+        // Serbuk sari biru-keemasan lembut di sekitar lonceng
+        const pollenCount = Math.max(25, Math.round(60 * density));
+        for (let i = 0; i < pollenCount; i++) {
+          const s = rnd(0.15, 0.92);
+          const base = racemePoint(s);
+          const p0 = [base[0] + rnd(-0.1, 0.1), base[1] - L * 0.25, base[2] + rnd(-0.1, 0.1)];
+          const p1 = [p0[0] + rnd(-0.25, 0.25), p0[1] + L * rnd(0.35, 0.95), p0[2] + rnd(-0.25, 0.25)];
+          const col = mix3([0.74, 0.82, 1.00], [1.00, 0.92, 0.68], rand());
+          put(POLLEN, p0, p1, col, [rnd(-0.25, 0.25), rnd(0.24, 0.75), rnd(-0.25, 0.25)],
+            rand(), 2.0, baseBloomDelay, -1.0, ZERO3, 3.0, 0.0);
+        }
+      }
+
+      /* =========================================================================
+       * 8. STATE KOMPOSISI BUKET & GENERATOR SCENE DINAMIS (< 30ms)
+       * ========================================================================= */
+      const DEFAULT_COUNTS = { rose: 2, lily: 2, edelweiss: 2, bluebell: 2 };
+      const counts = { ...DEFAULT_COUNTS };
+      let layoutSeed = 20261130;
+
+      let BUF = { pts: null, hair: null, conn: null, pollen: null };
+
+      function uploadVBO(oldBuf, arr) {
+        const b = oldBuf ? oldBuf.b : gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+        return { b, n: arr.length / 21 };
+      }
+
+      function buildBouquet() {
+        setSeed(layoutSeed);
+        PTS = [];
+        HAIR = [];
+        CONN = [];
+        POLLEN = [];
+        surfSamples = [];
+
+        // Susun daftar tangkai bunga dari state counts
+        const flowerList = [];
+        const speciesOrder = ['lily', 'rose', 'edelweiss', 'bluebell'];
+        for (const sp of speciesOrder) {
+          for (let i = 0; i < counts[sp]; i++) {
+            flowerList.push({ species: sp, idx: i });
+          }
+        }
+
+        const total = flowerList.length;
+        // Penyeimbang kepadatan titik otomatis agar 60 FPS terjaga pada 1 hingga 20 bunga
+        const density = clamp(7.2 / Math.max(3.2, total), 0.42, 1.32);
+
+        // Acak urutan penempatan slot secara deterministik berdasarkan layoutSeed
+        for (let i = flowerList.length - 1; i > 0; i--) {
+          const j = (rand() * (i + 1)) | 0;
+          const tmp = flowerList[i];
+          flowerList[i] = flowerList[j];
+          flowerList[j] = tmp;
+        }
+
+        // Prioritaskan Lily & Rose sedikit lebih ke tengah-atas, Bluebell & Edelweiss di lingkar luar/menengah
+        flowerList.sort((a, b) => {
+          const rank = { lily: 0, rose: 1, edelweiss: 2, bluebell: 3 };
+          return rank[a.species] - rank[b.species] + rnd(-0.65, 0.65);
+        });
+
+        const tiePoint = [0.0, -1.25, -0.10];
+
+        flowerList.forEach((item, slotIdx) => {
+          const tSlot = total === 1 ? 0.0 : slotIdx / (total - 1);
+          const angle = slotIdx * GOLDEN_ANGLE + rnd(-0.22, 0.22);
+          const ca = Math.cos(angle);
+          const sa = Math.sin(angle);
+
+          // Radius kubah buket melebar secara proporsional
+          const maxRad = total <= 3 ? 0.58 : (total <= 8 ? 0.96 : 1.18);
+          const rad = total === 1 ? 0.04 : (0.14 + maxRad * Math.sqrt(tSlot));
+
+          const heightBase = item.species === 'lily' ? 0.72
+            : item.species === 'rose' ? 0.58
+            : item.species === 'edelweiss' ? 0.44
+            : 0.52;
+          const domeDrop = 0.62 * (rad / Math.max(0.6, maxRad)) * (rad / Math.max(0.6, maxRad));
+          const yPos = heightBase - domeDrop + rnd(-0.12, 0.14);
+          const zPos = sa * rad * 0.78 + 0.12;
+          const xPos = ca * rad;
+
+          const center = [xPos, yPos, zPos];
+          const rootPt = [xPos * 0.22 + rnd(-0.05, 0.05), -2.42, zPos * 0.22 - 0.16];
+          const bloomOffset = clamp(tSlot * 0.18 + rnd(-0.04, 0.04), -0.05, 0.22);
+
+          if (item.species === 'rose') {
+            const axis = norm([xPos * 0.55 + rnd(-0.12, 0.12), 0.95, zPos * 0.45 + 0.34]);
+            const L = rnd(0.84, 0.98) * (total > 12 ? 0.88 : 1.0);
+            const ctrl = [
+              (center[0] + tiePoint[0]) * 0.5 + xPos * 0.12,
+              (center[1] + tiePoint[1]) * 0.5,
+              (center[2] + tiePoint[2]) * 0.5 + 0.08
+            ];
+            addStem(center, ctrl, rootPt, 0.028, 0.038, Math.max(450, Math.round(1150 * density)),
+              [0.12, 0.28, 0.10], [0.26, 0.44, 0.14]);
+            addRose(center, axis, L, bloomOffset, density);
+          } else if (item.species === 'lily') {
+            const axis = norm([xPos * 0.62 + rnd(-0.12, 0.12), 0.88, zPos * 0.48 + 0.42]);
+            const L = rnd(0.96, 1.12) * (total > 12 ? 0.88 : 1.0);
+            const ctrl = [
+              (center[0] + tiePoint[0]) * 0.5 + xPos * 0.10,
+              (center[1] + tiePoint[1]) * 0.5,
+              (center[2] + tiePoint[2]) * 0.5 + 0.06
+            ];
+            addStem(center, ctrl, rootPt, 0.030, 0.042, Math.max(450, Math.round(1200 * density)),
+              [0.14, 0.36, 0.12], [0.30, 0.52, 0.18]);
+            addLily(center, axis, L, bloomOffset, density);
+          } else if (item.species === 'edelweiss') {
+            const axis = norm([xPos * 0.68 + rnd(-0.15, 0.15), 0.92, zPos * 0.52 + 0.38]);
+            const L = rnd(0.76, 0.92) * (total > 12 ? 0.90 : 1.0);
+            const ctrl = [
+              (center[0] + tiePoint[0]) * 0.5 + xPos * 0.14,
+              (center[1] + tiePoint[1]) * 0.5,
+              (center[2] + tiePoint[2]) * 0.5 + 0.05
+            ];
+            addStem(center, ctrl, rootPt, 0.022, 0.030, Math.max(400, Math.round(1000 * density)),
+              [0.24, 0.38, 0.24], [0.46, 0.56, 0.44]);
+            addEdelweiss(center, axis, L, bloomOffset, density);
+          } else if (item.species === 'bluebell') {
+            const outwardDir = norm([xPos + (xPos >= 0 ? 0.35 : -0.35), 0.45, zPos + 0.25]);
+            const L = rnd(0.95, 1.12) * (total > 12 ? 0.90 : 1.0);
+            addBluebell(center, rootPt, outwardDir, L, bloomOffset, density);
+          }
+        });
+
+        // Daun-daun pengisi buket yang mencerminkan spesies yang aktif
+        const leafBudget = Math.max(600, Math.round(1600 * density));
+        const leafHair = Math.max(25, Math.round(65 * density));
+
+        if (counts.lily > 0 || total <= 2) {
+          addBotanicalLeaf([-0.14, -1.35, -0.05], [-0.46, 0.84, 0.28], 2.8, 1.45, 0.21,
+            { arch: 0.65, cup: 0.30, colBase: [0.10, 0.28, 0.12], colTip: [0.28, 0.52, 0.20] }, leafBudget, leafHair);
+          addBotanicalLeaf([0.16, -1.30, -0.04], [0.48, 0.82, 0.30], 0.3, 1.40, 0.20,
+            { arch: 0.60, cup: 0.28, colBase: [0.10, 0.28, 0.12], colTip: [0.28, 0.52, 0.20] }, leafBudget, leafHair);
+        }
+        if (counts.rose > 0) {
+          addBotanicalLeaf([-0.24, -0.88, 0.06], [-0.62, 0.72, 0.32], 2.4, 0.95, 0.26,
+            { arch: 0.45, cup: 0.18, serrate: 0.14, colBase: [0.08, 0.24, 0.09], colTip: [0.24, 0.44, 0.14] }, leafBudget, leafHair);
+          addBotanicalLeaf([0.24, -0.82, 0.08], [0.64, 0.70, 0.30], 0.6, 0.92, 0.25,
+            { arch: 0.45, cup: 0.18, serrate: 0.14, colBase: [0.08, 0.24, 0.09], colTip: [0.24, 0.44, 0.14] }, leafBudget, leafHair);
+        }
+        if (counts.bluebell > 0) {
+          addBotanicalLeaf([-0.08, -1.85, 0.04], [-0.34, 0.88, 0.34], 3.1, 1.75, 0.16,
+            { arch: 0.82, cup: 0.34, colBase: [0.09, 0.26, 0.14], colTip: [0.24, 0.48, 0.24] }, leafBudget, leafHair);
+          addBotanicalLeaf([0.10, -1.82, 0.06], [0.36, 0.86, 0.36], 0.1, 1.70, 0.16,
+            { arch: 0.80, cup: 0.34, colBase: [0.09, 0.26, 0.14], colTip: [0.24, 0.48, 0.24] }, leafBudget, leafHair);
+        }
+        if (counts.edelweiss > 0) {
+          addBotanicalLeaf([0.0, -1.48, -0.14], [-0.18, 0.92, -0.34], 1.6, 1.25, 0.14,
+            { arch: 0.55, cup: 0.22, colBase: [0.22, 0.36, 0.24], colTip: [0.54, 0.66, 0.54], hairTip: [0.95, 0.98, 0.96] }, leafBudget, leafHair * 2);
+        }
+
+        // Garis konstelasi atmosferik halus (CONN)
+        const bins = new Map();
+        const bh = 0.028;
+        surfSamples.forEach((s, idx) => {
+          const key = Math.floor(s.p1[1] / bh);
+          if (!bins.has(key)) bins.set(key, []);
+          bins.get(key).push(idx);
+        });
+
+        const maxConn = Math.min(4200, 1200 + total * 350);
+        let made = 0;
+        let guard = 0;
+        while (made < maxConn && guard++ < 120000 && surfSamples.length > 2) {
+          const a = surfSamples[(rand() * surfSamples.length) | 0];
+          const row = bins.get(Math.floor(a.p1[1] / bh) + ((rand() * 3) | 0) - 1);
+          if (!row) continue;
+          const b = surfSamples[row[(rand() * row.length) | 0]];
+          const dx = Math.abs(a.p1[0] - b.p1[0]);
+          if (dx < 0.24 || dx > 1.45) continue;
+
+          const zOff = rnd(0.28, 0.65);
+          const g = rnd(0.26, 0.78);
+          const col = [g * 0.95, g * 0.93, g];
+          const sd = rand();
+
+          put(CONN,
+            [a.p0[0], a.p0[1], Math.min(a.p0[2], b.p0[2]) - zOff],
+            [a.p1[0], a.p1[1], Math.min(a.p1[2], b.p1[2]) - zOff],
+            col, ZERO3, sd, 0.0, a.bloomDelay, -1.0, ZERO3, 0.0, 0.0
+          );
+          put(CONN,
+            [b.p0[0], b.p0[1], Math.min(a.p0[2], b.p0[2]) - zOff],
+            [b.p1[0], b.p1[1], Math.min(a.p1[2], b.p1[2]) - zOff],
+            col, ZERO3, sd, 0.0, b.bloomDelay, -1.0, ZERO3, 0.0, 0.0
+          );
+          made++;
+        }
+
+        // Unggah ke GPU VBO
+        BUF.pts = uploadVBO(BUF.pts, PTS);
+        BUF.hair = uploadVBO(BUF.hair, HAIR);
+        BUF.conn = uploadVBO(BUF.conn, CONN);
+        BUF.pollen = uploadVBO(BUF.pollen, POLLEN);
+
+        updateBouquetUI();
+      }
+
+      /* =========================================================================
+       * 9. VERTEX & FRAGMENT SHADER (GPU LIFECYCLE 0% -> 100% + 4 NUANSA WARNA)
+       * ========================================================================= */
+      const VS = `
+        attribute vec3 aPos0;
+        attribute vec3 aPos1;
+        attribute vec3 aCol;
+        attribute vec3 aVec;
+        attribute vec4 aMeta;   // x=seed, y=tipFlag, z=bloomDelay, w=fallDelay
+        attribute vec3 aPivot;  // Poros 3D kelopak untuk rotasi gugur
+        attribute vec2 aRole;   // x=roleType, y=petalSeed
+
+        uniform mat3 uR;
+        uniform float uT;
+        uniform float uProgress; // 0.00 -> 1.00 siklus penuh
+        uniform float uF;
+        uniform float uAsp;
+        uniform float uPs;
+        uniform float uAlpha;
+        uniform float uBias;
+        uniform float uHair;
+        uniform vec4 uMoodWeights; // Interpolasi halus 4 preset nuansa warna
+
+        varying vec4 vC;
+
+        vec3 flow(vec3 p, float t) {
+          return vec3(
+            sin(p.y * 1.7 + t * 0.52) + 0.55 * sin(p.z * 2.8 + p.x * 1.2 + t * 0.35),
+            sin(p.x * 2.0 + t * 0.44 + 1.5) + 0.55 * sin(p.z * 2.4 - t * 0.38 + p.y * 0.8),
+            sin(p.x * 2.5 + p.y * 1.0 + t * 0.40) + 0.55 * sin(p.y * 2.2 - t * 0.48)
+          );
+        }
+
+        float easeOutCubic(float x) {
+          float inv = 1.0 - x;
+          return 1.0 - inv * inv * inv;
+        }
+
+        vec3 rotate3D(vec3 v, vec3 r) {
+          float cx = cos(r.x), sx = sin(r.x);
+          float cy = cos(r.y), sy = sin(r.y);
+          float cz = cos(r.z), sz = sin(r.z);
+          vec3 a = vec3(v.x * cz - v.y * sz, v.x * sz + v.y * cz, v.z);
+          vec3 b = vec3(a.x, a.y * cx - a.z * sx, a.y * sx + a.z * cx);
+          return vec3(b.x * cy + b.z * sy, b.y, -b.x * sy + b.z * cy);
+        }
+
+        // Transformasi warna non-destruktif untuk 4 nuansa suasana
+        vec3 applyMood(vec3 col, float role) {
+          bool isFlower = (role > 0.5);
+
+          // 0: Botani Alami
+          vec3 m0 = col;
+
+          // 1: Senja Hangat (amber, coral, golden-hour warmth)
+          vec3 m1 = isFlower
+            ? vec3(
+                min(1.0, col.r * 1.15 + col.b * 0.35 + 0.06),
+                min(1.0, col.g * 0.92 + col.r * 0.22 + 0.03),
+                col.b * 0.52 + col.r * 0.14
+              )
+            : vec3(col.r * 1.25 + 0.03, col.g * 0.95, col.b * 0.65);
+
+          // 2: Biolume Malam (cyan, ultraviolet, neon nocturnal glow)
+          vec3 m2 = isFlower
+            ? vec3(
+                min(1.0, col.r * 0.58 + col.b * 0.42 + 0.04),
+                min(1.0, col.g * 0.72 + col.b * 0.55 + col.r * 0.25),
+                min(1.0, col.b * 1.28 + col.r * 0.48 + 0.12)
+              )
+            : vec3(col.r * 0.45, min(1.0, col.g * 1.15 + 0.04), min(1.0, col.b * 1.45 + 0.08));
+
+          // 3: Pastel Taman (soft luminous ivory-lavender-blush)
+          float lum = dot(col, vec3(0.299, 0.587, 0.114));
+          vec3 m3 = isFlower
+            ? mix(col, vec3(lum * 0.85 + 0.24, lum * 0.82 + 0.22, lum * 0.88 + 0.26), 0.42)
+            : mix(col, vec3(0.32, 0.56, 0.44), 0.30);
+
+          return min(vec3(1.0),
+            m0 * uMoodWeights.x +
+            m1 * uMoodWeights.y +
+            m2 * uMoodWeights.z +
+            m3 * uMoodWeights.w
+          );
+        }
+
+        void main() {
+          float seed = aMeta.x;
+          float tipFlag = aMeta.y;
+          float bloomDelay = aMeta.z;
+          float fallDelay = aMeta.w;
+          float role = aRole.x;
+          float pSeed = aRole.y;
+
+          bool isDetachable = (role > 0.5 && role < 2.5 && fallDelay >= 0.0);
+          bool isRegrow = (uProgress >= 0.94);
+
+          // 1) Fase Kuncup (0%->12%) & Sedang Mekar (12%->42%)
+          float bloomNorm = isRegrow ? 0.0 : clamp((uProgress - 0.12) / 0.30, 0.0, 1.0);
+          float localBloom = clamp((bloomNorm * 1.32 - (bloomDelay + 0.06)) / 0.98, 0.0, 1.0);
+          float b = easeOutCubic(localBloom);
+
+          vec3 p = mix(aPos0, aPos1, b);
+          float arc = sin(b * 3.14159265) * 0.045;
+          p.xz += normalize(p.xz + vec2(0.0001)) * arc * step(0.5, role) * (1.0 - step(2.5, role));
+
+          // Tambahkan filamen rambut tepi sebelum transformasi jatuh agar menempel utuh di kelopak
+          if (tipFlag > 0.5 && tipFlag < 1.5) {
+            vec3 hv = aVec * uHair * (0.72 + 0.45 * sin(uT * 1.35 + seed * 38.0));
+            hv += length(aVec) * 0.35 * vec3(
+              sin(uT * 2.0 + seed * 59.0),
+              cos(uT * 1.6 + seed * 43.0),
+              sin(uT * 1.2 + seed * 31.0)
+            );
+            p += hv;
+          }
+
+          // 2) Fase Kelopak Berguguran (62%->94%) & Tumbuh Kembali (94%->100%)
+          float visAlpha = 1.0;
+          float ft = 0.0;
+
+          if (isDetachable) {
+            if (isRegrow) {
+              float reg = clamp((uProgress - 0.94) / 0.06, 0.0, 1.0);
+              visAlpha = smoothstep(0.0, 1.0, reg);
+              p = mix(aPos0 * 0.94 + vec3(0.0, -0.05, 0.0), aPos0, visAlpha);
+            } else if (uProgress > 0.62) {
+              float fallGlobal = clamp((uProgress - 0.62) / 0.32, 0.0, 1.0);
+              ft = clamp((fallGlobal - fallDelay) / 0.46, 0.0, 1.0);
+
+              if (ft > 0.0) {
+                vec3 rel = p - aPivot;
+
+                // Sedikit menggulung halus saat kelopak terlepas
+                float curl = smoothstep(0.0, 0.65, ft) * 0.14;
+                rel.y -= dot(rel.xz, rel.xz) * curl;
+
+                float a1 = pSeed * 6.2831853;
+                float a2 = fract(pSeed * 13.731) * 6.2831853;
+                float a3 = fract(pSeed * 29.417) * 6.2831853;
+                float swayEnv = smoothstep(0.0, 0.22, ft);
+
+                vec3 rotAngles = vec3(
+                  ft * (1.7 + 1.9 * sin(a1)) + 0.52 * sin(ft * 7.8 + a1) * swayEnv,
+                  ft * (2.2 + 2.3 * cos(a2)) + 0.44 * cos(ft * 6.1 + a2) * swayEnv,
+                  ft * (1.4 + 1.7 * sin(a3)) + 0.48 * sin(ft * 6.9 + a3) * swayEnv
+                );
+
+                rel = rotate3D(rel, rotAngles);
+
+                vec2 outDir = normalize(aPivot.xz + vec2(0.001, 0.001));
+                float speedVar = 0.86 + 0.28 * fract(pSeed * 7.13);
+                float dropY = -4.25 * pow(ft, 1.48) * speedVar;
+
+                float driftX = outDir.x * 0.34 * smoothstep(0.0, 0.55, ft)
+                             + (0.36 + 0.50 * sin(a1)) * ft
+                             + 0.35 * sin(ft * 6.8 + a1) * swayEnv;
+                float driftZ = outDir.y * 0.34 * smoothstep(0.0, 0.55, ft)
+                             + (0.16 + 0.42 * cos(a2)) * ft
+                             + 0.28 * cos(ft * 5.7 + a2) * swayEnv;
+
+                p = aPivot + rel + vec3(driftX, dropY, driftZ);
+                visAlpha = 1.0 - smoothstep(0.66, 0.98, ft);
+              }
+            }
+          }
+
+          // 3) Gerakan angin 3D organik
+          float breezeScale = 1.0 - 0.55 * step(0.001, ft);
+          p += 0.034 * breezeScale * flow(p, uT);
+          p += 0.008 * breezeScale * flow(p * 3.5 + 3.0, uT * 1.8);
+          p += 0.0024 * vec3(
+            sin(uT * 2.2 + seed * 85.0),
+            cos(uT * 2.7 + seed * 67.0),
+            sin(uT * 1.6 + seed * 53.0)
+          );
+
+          // 4) Animasi serbuk sari emas melayang ke atas saat bunga mekar penuh (42%->62%)
+          float pollenFade = 1.0;
+          if (role > 2.5) {
+            float cycle = fract(uT * (0.09 + 0.07 * seed) + seed * 7.0);
+            p += aVec * cycle * (0.65 + 0.90 * b);
+            p.x += sin(uT * 1.1 + seed * 25.0) * 0.14;
+            p.z += cos(uT * 0.9 + seed * 19.0) * 0.14;
+            float fallDim = 1.0 - smoothstep(0.62, 0.92, uProgress);
+            pollenFade = sin(cycle * 3.14159265) * (0.15 + 0.85 * b) * (isRegrow ? 0.0 : fallDim);
+          }
+
+          // 5) Proyeksi kamera orbit 3D
+          vec3 q = uR * p;
+          float w = 6.3 - q.z;
+          gl_Position = vec4(q.x * uF / uAsp, (q.y + 0.24) * uF, (-q.z * 0.14 - uBias) * w, w);
+
+          float sizeBoost = (role > 2.5) ? (1.45 + 1.25 * seed) : (0.88 + 0.35 * seed);
+          float pointFadeScale = smoothstep(0.0, 0.35, visAlpha);
+          gl_PointSize = uPs * sizeBoost * pointFadeScale * 6.3 / max(w, 0.5);
+
+          vec3 themedCol = applyMood(aCol, role) * visAlpha;
+          float tipFade = 1.0 - 0.45 * step(0.5, tipFlag) * (1.0 - step(1.5, tipFlag));
+          vC = vec4(themedCol, uAlpha * visAlpha * pollenFade * tipFade);
+        }
+      `;
+
+      const FS = `
+        precision mediump float;
+        uniform float uIsPoint;
+        uniform float uSoftness;
+        varying vec4 vC;
+
+        void main() {
+          if (vC.a < 0.015) discard;
+          if (uIsPoint > 0.5) {
+            vec2 c = gl_PointCoord - 0.5;
+            float r2 = dot(c, c);
+            if (r2 > 0.25) discard;
+            float glow = exp(-r2 * uSoftness);
+            gl_FragColor = vec4(vC.rgb * (0.86 + 0.34 * glow), vC.a * glow);
+          } else {
+            gl_FragColor = vC;
+          }
+        }
+      `;
+
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(s));
+        }
+        return s;
+      }
+
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS));
+      gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS));
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
+
+      const loc = {};
+      for (const name of ['aPos0', 'aPos1', 'aCol', 'aVec', 'aMeta', 'aPivot', 'aRole']) {
+        loc[name] = gl.getAttribLocation(prog, name);
+      }
+
+      const U = {};
+      for (const name of [
+        'uR', 'uT', 'uProgress', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair',
+        'uIsPoint', 'uSoftness', 'uMoodWeights'
+      ]) {
+        U[name] = gl.getUniformLocation(prog, name);
+      }
+
+      function bindVBO(vbo) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo.b);
+        const STRIDE = 84;
+        gl.enableVertexAttribArray(loc.aPos0);  gl.vertexAttribPointer(loc.aPos0,  3, gl.FLOAT, false, STRIDE, 0);
+        gl.enableVertexAttribArray(loc.aPos1);  gl.vertexAttribPointer(loc.aPos1,  3, gl.FLOAT, false, STRIDE, 12);
+        gl.enableVertexAttribArray(loc.aCol);   gl.vertexAttribPointer(loc.aCol,   3, gl.FLOAT, false, STRIDE, 24);
+        gl.enableVertexAttribArray(loc.aVec);   gl.vertexAttribPointer(loc.aVec,   3, gl.FLOAT, false, STRIDE, 36);
+        gl.enableVertexAttribArray(loc.aMeta);  gl.vertexAttribPointer(loc.aMeta,  4, gl.FLOAT, false, STRIDE, 48);
+        gl.enableVertexAttribArray(loc.aPivot); gl.vertexAttribPointer(loc.aPivot, 3, gl.FLOAT, false, STRIDE, 64);
+        gl.enableVertexAttribArray(loc.aRole);  gl.vertexAttribPointer(loc.aRole,  2, gl.FLOAT, false, STRIDE, 76);
+      }
+
+      /* =========================================================================
+       * 10. KAMERA ORBIT 3D (MOUSE, TOUCH, PINCH ZOOM, DOUBLE CLICK RESET)
+       * ========================================================================= */
+      let W = 1, H = 1, DPR = 1;
+      function resize() {
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        cv.width = Math.floor(W * DPR);
+        cv.height = Math.floor(H * DPR);
+        gl.viewport(0, 0, cv.width, cv.height);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      const cam = {
+        yaw: 0.0, targetYaw: 0.0,
+        pitch: 0.14, targetPitch: 0.14,
+        zoom: 1.0, targetZoom: 1.0,
+        parX: 0, parY: 0, targetParX: 0, targetParY: 0
+      };
+
+      const activePointers = new Map();
+      let isDragging = false;
+      let lastX = 0, lastY = 0;
+      let lastPinchDist = 0;
+
+      cv.addEventListener('pointerdown', e => {
+        cv.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size === 1) {
+          isDragging = true;
+          lastX = e.clientX;
+          lastY = e.clientY;
+        } else if (activePointers.size === 2) {
+          isDragging = false;
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        }
+      });
+
+      cv.addEventListener('pointermove', e => {
+        if (activePointers.has(e.pointerId)) {
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          if (lastPinchDist > 0) {
+            cam.targetZoom = clamp(cam.targetZoom * (dist / lastPinchDist), 0.55, 2.35);
+          }
+          lastPinchDist = dist;
+          return;
+        }
+        if (isDragging) {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          cam.targetYaw += dx * 0.0068;
+          cam.targetPitch = clamp(cam.targetPitch + dy * 0.0055, -1.15, 1.15);
+        } else {
+          cam.targetParX = (e.clientX / W) * 2 - 1;
+          cam.targetParY = (e.clientY / H) * 2 - 1;
+        }
+      });
+
+      function endPointer(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) lastPinchDist = 0;
+        if (activePointers.size === 0) isDragging = false;
+        if (activePointers.size === 1) {
+          const p = Array.from(activePointers.values())[0];
+          lastX = p.x;
+          lastY = p.y;
+          isDragging = true;
+        }
+      }
+      cv.addEventListener('pointerup', endPointer);
+      cv.addEventListener('pointercancel', endPointer);
+
+      cv.addEventListener('wheel', e => {
+        e.preventDefault();
+        const factor = e.deltaY > 0 ? 0.92 : 1.08;
+        cam.targetZoom = clamp(cam.targetZoom * factor, 0.55, 2.35);
+      }, { passive: false });
+
+      cv.addEventListener('dblclick', () => {
+        cam.targetYaw = 0.0;
+        cam.targetPitch = 0.14;
+        cam.targetZoom = 1.0;
+      });
+
+      /* =========================================================================
+       * 11. KONTROL INTERAKTIF BUKET, TIMELINE, NUANSA WARNA, & HUD
+       * ========================================================================= */
+      let isPlaying = true;
+      let progress = 0.0;
+      const CYCLE_DURATION = 24.0;
+      let hudVisible = true;
+      let panelExpanded = true;
+
+      const MOOD_NAMES = ['Botani Alami', 'Senja Hangat', 'Biolume Malam', 'Pastel Taman'];
+      let targetMood = 0;
+      const curMoodWeights = [1, 0, 0, 0];
+
+      const playBtn = document.getElementById('play-btn');
+      const iconPlay = document.getElementById('icon-play');
+      const iconPause = document.getElementById('icon-pause');
+      const replayBtn = document.getElementById('replay-btn');
+      const progressSlider = document.getElementById('progress-slider');
+      const progressPct = document.getElementById('progress-pct');
+      const phaseText = document.getElementById('phase-text');
+      const phaseDot = document.getElementById('phase-dot');
+      const statsText = document.getElementById('stats-text');
+      const toggleHudBtn = document.getElementById('toggle-hud-btn');
+      const iconEyeOpen = document.getElementById('icon-eye-open');
+      const iconEyeClosed = document.getElementById('icon-eye-closed');
+      const statusBadge = document.getElementById('status-badge');
+      const bouquetPanel = document.getElementById('bouquet-panel');
+      const bouquetBody = document.getElementById('bouquet-body');
+      const collapsePanelBtn = document.getElementById('collapse-panel-btn');
+      const chevronIcon = document.getElementById('chevron-icon');
+      const controlHud = document.getElementById('control-hud');
+      const totalFlowersBadge = document.getElementById('total-flowers-badge');
+      const moodNameEl = document.getElementById('mood-name');
+      const moodBtns = document.querySelectorAll('.mood-btn');
+      const speciesBtns = document.querySelectorAll('.species-btn');
+
+      function updateBouquetUI() {
+        const totalFlowers = counts.rose + counts.lily + counts.edelweiss + counts.bluebell;
+        const totalPts = BUF.pts ? BUF.pts.n : 0;
+        const kPts = (totalPts / 1000).toFixed(1);
+
+        totalFlowersBadge.textContent = `${totalFlowers}`;
+        statsText.textContent = `${totalFlowers} Bunga • ${kPts}k Titik`;
+
+        for (const sp of ['rose', 'lily', 'edelweiss', 'bluebell']) {
+          document.getElementById(`count-${sp}`).textContent = counts[sp];
+        }
+
+        speciesBtns.forEach(btn => {
+          const sp = btn.dataset.species;
+          const delta = parseInt(btn.dataset.delta, 10);
+          if (delta < 0) {
+            btn.disabled = counts[sp] <= 0 || totalFlowers <= 1;
+          } else {
+            btn.disabled = counts[sp] >= 5;
+          }
+        });
+      }
+
+      speciesBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sp = btn.dataset.species;
+          const delta = parseInt(btn.dataset.delta, 10);
+          const totalFlowers = counts.rose + counts.lily + counts.edelweiss + counts.bluebell;
+          const nextVal = counts[sp] + delta;
+
+          if (nextVal < 0 || nextVal > 5) return;
+          if (delta < 0 && totalFlowers <= 1) return;
+
+          counts[sp] = nextVal;
+          buildBouquet();
+        });
+      });
+
+      document.getElementById('shuffle-btn').addEventListener('click', () => {
+        layoutSeed = (layoutSeed + 7919) >>> 0;
+        buildBouquet();
+      });
+
+      document.getElementById('reset-bouquet-btn').addEventListener('click', () => {
+        Object.assign(counts, DEFAULT_COUNTS);
+        layoutSeed = 20261130;
+        buildBouquet();
+      });
+
+      collapsePanelBtn.addEventListener('click', () => {
+        panelExpanded = !panelExpanded;
+        bouquetBody.classList.toggle('hidden', !panelExpanded);
+        chevronIcon.style.transform = panelExpanded ? 'rotate(0deg)' : 'rotate(-90deg)';
+      });
+
+      function updatePlayUI() {
+        iconPause.classList.toggle('hidden', !isPlaying);
+        iconPlay.classList.toggle('hidden', isPlaying);
+      }
+
+      function updatePhaseUI(p) {
+        const pct = Math.round(p * 100);
+        progressSlider.value = (p * 100).toFixed(1);
+        progressPct.textContent = `${pct}%`;
+
+        if (p < 0.12) {
+          phaseText.textContent = 'Kuncup';
+          phaseDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+        } else if (p < 0.42) {
+          phaseText.textContent = 'Sedang Mekar';
+          phaseDot.className = 'w-1.5 h-1.5 rounded-full bg-rose-400';
+        } else if (p < 0.62) {
+          phaseText.textContent = 'Mekar Penuh';
+          phaseDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-300';
+        } else if (p < 0.94) {
+          phaseText.textContent = 'Kelopak Berguguran';
+          phaseDot.className = 'w-1.5 h-1.5 rounded-full bg-violet-400';
+        } else {
+          phaseText.textContent = 'Tumbuh Kembali';
+          phaseDot.className = 'w-1.5 h-1.5 rounded-full bg-cyan-400';
+        }
+      }
+
+      playBtn.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        updatePlayUI();
+      });
+
+      replayBtn.addEventListener('click', () => {
+        progress = 0.0;
+        isPlaying = true;
+        updatePlayUI();
+        updatePhaseUI(progress);
+      });
+
+      progressSlider.addEventListener('input', e => {
+        isPlaying = false;
+        progress = clamp(parseFloat(e.target.value) / 100, 0.0, 0.999);
+        updatePlayUI();
+        updatePhaseUI(progress);
+      });
+
+      moodBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          targetMood = parseInt(btn.dataset.mood, 10);
+          moodNameEl.textContent = MOOD_NAMES[targetMood];
+          moodBtns.forEach((b, idx) => {
+            if (idx === targetMood) {
+              b.classList.add('swatch-active');
+              b.classList.remove('opacity-80');
+            } else {
+              b.classList.remove('swatch-active');
+              b.classList.add('opacity-80');
+            }
+          });
+        });
+      });
+
+      function toggleHUD() {
+        hudVisible = !hudVisible;
+        const opacity = hudVisible ? '1' : '0';
+        const pe = hudVisible ? 'auto' : 'none';
+
+        statusBadge.style.opacity = opacity;
+        bouquetPanel.style.opacity = opacity;
+        bouquetPanel.style.pointerEvents = pe;
+        bouquetPanel.style.transform = hudVisible ? 'translateX(0)' : 'translateX(16px)';
+
+        controlHud.style.opacity = opacity;
+        controlHud.style.pointerEvents = pe;
+        controlHud.style.transform = hudVisible ? 'translate(-50%, 0)' : 'translate(-50%, 18px)';
+
+        iconEyeOpen.classList.toggle('hidden', !hudVisible);
+        iconEyeClosed.classList.toggle('hidden', hudVisible);
+      }
+
+      toggleHudBtn.addEventListener('click', toggleHUD);
+
+      window.addEventListener('keydown', e => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          playBtn.click();
+        } else if (e.key === 'h' || e.key === 'H') {
+          toggleHUD();
+        } else if (e.key === 'r' || e.key === 'R') {
+          replayBtn.click();
+        }
+      });
+
+      /* =========================================================================
+       * 12. LOOP ANIMASI 60 FPS
+       * ========================================================================= */
+      let t = 0;
+      let lastTime = performance.now();
+
+      function render(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        t += dt;
+
+        if (isPlaying) {
+          progress = (progress + dt / CYCLE_DURATION) % 1.0;
+          updatePhaseUI(progress);
+        }
+
+        // Interpolasi halus bobot 4 nuansa warna
+        const moodSpeed = Math.min(1, dt * 4.5);
+        for (let i = 0; i < 4; i++) {
+          const target = i === targetMood ? 1.0 : 0.0;
+          curMoodWeights[i] += (target - curMoodWeights[i]) * moodSpeed;
+        }
+
+        // Redaman kamera orbit 3D
+        cam.yaw += (cam.targetYaw - cam.yaw) * 0.085;
+        cam.pitch += (cam.targetPitch - cam.pitch) * 0.085;
+        cam.zoom += (cam.targetZoom - cam.zoom) * 0.10;
+        cam.parX += (cam.targetParX - cam.parX) * 0.04;
+        cam.parY += (cam.targetParY - cam.parY) * 0.04;
+
+        const ay = cam.yaw + Math.sin(t * 0.22) * 0.08 + cam.parX * 0.14;
+        const ax = cam.pitch + Math.sin(t * 0.16 + 1.2) * 0.03 + cam.parY * 0.08;
+        const cy = Math.cos(ay), sy = Math.sin(ay);
+        const cx = Math.cos(ax), sx = Math.sin(ax);
+
+        const R = [
+          cy,  sx * sy, -cx * sy,
+          0,   cx,       sx,
+          sy, -sx * cy,  cx * cy
+        ];
+
+        const asp = cv.width / cv.height;
+        const baseF = Math.min(6.3 / 2.30, (6.3 * asp) / 2.10) * cam.zoom;
+        const basePs = Math.max(2.0, (Math.min(cv.height, cv.width * 1.25) / 880) * 2.95) * Math.pow(cam.zoom, 0.45);
+
+        // Latar deep obsidian (#030307)
+        gl.depthMask(true);
+        gl.clearColor(0.0117, 0.0117, 0.0274, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+
+        gl.uniformMatrix3fv(U.uR, false, R);
+        gl.uniform1f(U.uT, t);
+        gl.uniform1f(U.uProgress, progress);
+        gl.uniform1f(U.uAsp, asp);
+        gl.uniform1f(U.uF, baseF);
+        gl.uniform1f(U.uPs, basePs);
+        gl.uniform1f(U.uHair, 0.95 + 0.35 * Math.sin(t * 0.55));
+        gl.uniform4fv(U.uMoodWeights, curMoodWeights);
+
+        const connFallDim = progress > 0.62 ? (1.0 - 0.55 * clamp((progress - 0.62) / 0.32)) : 1.0;
+
+        // PASS 1: Garis konstelasi atmosferik (CONN)
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.uniform1f(U.uIsPoint, 0.0);
+        gl.uniform1f(U.uAlpha, 0.16 * connFallDim);
+        gl.uniform1f(U.uBias, 0.0);
+        bindVBO(BUF.conn);
+        gl.drawArrays(gl.LINES, 0, BUF.conn.n);
+
+        // PASS 2: Point cloud utama buket & kelopak berguguran
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+        gl.uniform1f(U.uIsPoint, 1.0);
+        gl.uniform1f(U.uSoftness, 6.2);
+        gl.uniform1f(U.uAlpha, 1.0);
+        gl.uniform1f(U.uBias, 0.0);
+        bindVBO(BUF.pts);
+        gl.drawArrays(gl.POINTS, 0, BUF.pts.n);
+
+        // PASS 3: Filamen rambut halus tepi kelopak, daun, & bulu edelweiss
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.uniform1f(U.uIsPoint, 0.0);
+        gl.uniform1f(U.uAlpha, 0.66);
+        gl.uniform1f(U.uBias, 0.004);
+        bindVBO(BUF.hair);
+        gl.drawArrays(gl.LINES, 0, BUF.hair.n);
+
+        // PASS 4: Partikel serbuk sari emas melayang (additive blending)
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.uniform1f(U.uIsPoint, 1.0);
+        gl.uniform1f(U.uSoftness, 11.5);
+        gl.uniform1f(U.uAlpha, 0.80);
+        gl.uniform1f(U.uBias, 0.008);
+        bindVBO(BUF.pollen);
+        gl.drawArrays(gl.POINTS, 0, BUF.pollen.n);
+
+        requestAnimationFrame(render);
+      }
+
+      window.onload = () => {
+        buildBouquet();
+        updatePlayUI();
+        updatePhaseUI(progress);
+        requestAnimationFrame(render);
+      };
+    })();
+  </script>
+</body>
+</html>
